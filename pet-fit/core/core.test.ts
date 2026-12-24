@@ -3,6 +3,7 @@ import { alignToBody } from "./align";
 import { Body, CHEST_Q, NECK_Q, ellipseFromGirth, ellipsePerimeter } from "./body";
 import { calibrateLoft, defaultLoft, manualEstimate, outerGirth, removeLoft, tapeEstimate } from "./coat";
 import { garmentPatches, loftFactor, patchContains, patchMesh } from "./garment";
+import { bodyPoints, fillBackground, photoMapping, shapeFromPhoto, thinPlate } from "./look";
 import { recommendFor, resolveMeasurements } from "./measure";
 import { measurePhotos } from "./photo";
 import { PRESETS, SAMPLE_PRODUCTS } from "./samples";
@@ -157,5 +158,31 @@ describe("测量汇总", () => {
     const patches = garmentPatches(SAMPLE_PRODUCTS[0], SAMPLE_PRODUCTS[0].sizes[3], new Body(lab));
     expect(loftFactor(patches, CHEST_Q, 2, 60)).toBe(0);
     expect(loftFactor(patches, 0.3, 2, 60)).toBe(1);
+  });
+});
+
+describe("照片外观", () => {
+  it("薄板样条经过所有对应点，纯缩放时处处准确", () => {
+    const from = [[0, 0], [10, 0], [0, 10], [10, 10], [5, 3]].map(([x, y]) => ({ x, y })), map = thinPlate(from, from.map(p => ({ x: 3 * p.x + 1, y: 400 - 2 * p.y })));
+    expect(map(7, 2).x).toBeCloseTo(22, 6);
+    expect(map(7, 2).y).toBeCloseTo(396, 6);
+    expect(() => thinPlate([from[0], from[0], from[1], from[2]], from.slice(0, 4))).toThrow("重合");
+  });
+  it("由照片比例还原体型，贴图坐标与标点一致", () => {
+    const body = new Body(lab), mine = bodyPoints(body), pixel = (p: { x: number; y: number }) => ({ x: 400 + p.x * 5, y: 500 - p.y * 5 });
+    const points = Object.fromEntries(Object.entries(mine).map(([name, p]) => [name, pixel(p)])) as typeof mine;
+    const shape = shapeFromPhoto({ ...PRESETS[1].body, chestRatio: lab.chestRatio }, points, 500, 0.2);
+    expect(shape.backLength).toBeCloseTo(lab.backLength, 0);
+    expect(Math.abs(shape.chestGirth - lab.chestGirth)).toBeLessThan(1);
+    expect(Math.abs(shape.height - lab.height)).toBeLessThan(1);
+    const [u, v] = photoMapping(body, { rgba: new Uint8ClampedArray(), width: 800, height: 600, points })(mine.nose.x, mine.nose.y);
+    expect(u).toBeCloseTo(points.nose.x / 800, 6);
+    expect(v).toBeCloseTo(points.nose.y / 600, 6);
+  });
+  it("背景补成毛色，不留原来的背景", () => {
+    const width = 32, height = 16, data = new Uint8Array(width * height), rgba = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < data.length; i++) { const inside = i % width > 8 && i % width < 24; data[i] = Number(inside); rgba.set(inside ? [200, 100, 50, 255] : [0, 255, 0, 255], i * 4); }
+    const out = fillBackground(rgba, { width, height, data });
+    for (let i = 0; i < data.length; i++) expect([...out.slice(i * 4, i * 4 + 3)]).toEqual([200, 100, 50]);
   });
 });

@@ -14,8 +14,8 @@
     "dev:local": "node scripts/local-tauri.mjs dev",
     "build:local": "node scripts/local-tauri.mjs build",
     "build": "npm run build:html-viewer && tsc -b && vite build",
-    "dev:pet-fit": "vite --config pet-fit/vite.config.ts",
-    "build:pet-fit": "vite build --config pet-fit/vite.config.ts",
+    "dev:pet-fit": "node pet-fit/prepare.mjs && vite --config pet-fit/vite.config.ts",
+    "build:pet-fit": "node pet-fit/prepare.mjs && vite build --config pet-fit/vite.config.ts",
     "build:html-viewer": "node scripts/build-html-viewer.mjs",
     "verify:telemetry": "node scripts/verify-telemetry-endpoint.mjs",
     "verify:telemetry:release": "node scripts/verify-telemetry-endpoint.mjs --required",
@@ -60,6 +60,7 @@
     "tauri": "node scripts/tauri-command.mjs"
   },
   "dependencies": {
+    "@litertjs/core": "2.6.0",
     "@playcanvas/react": "0.11.5",
     "@playcanvas/splat-transform": "3.10.1",
     "@tauri-apps/api": "^2.11.1",

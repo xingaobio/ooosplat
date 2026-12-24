@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BodyParams } from "../core/body";
 import { COATS, type CoatType, type Dimension, type Source } from "../core/coat";
+import { shapeFromPhoto, type Look } from "../core/look";
 import { recommendFor, resolveMeasurements } from "../core/measure";
 import { PRESETS, SAMPLE_PRODUCTS } from "../core/samples";
 import { CSV_HEADER, evaluateSize, parseProductCsv, type Tightness } from "../core/sizing";
-import { PhotoPanel } from "./PhotoPanel";
+import { PhotoPanel, type PhotoLook } from "./PhotoPanel";
 import { ScanPanel } from "./ScanPanel";
 import { FIT_COLOURS, PetScene } from "./scene";
 import { fromPreset, usePet, type PetState } from "./state";
@@ -28,7 +29,7 @@ const SHAPE: { key: keyof BodyParams; label: string; min: number; max: number; s
 const COLOURS = ["#e9dfcd", "#d3a055", "#c57f42", "#9a5f3c", "#5a3d2e", "#8b8b8d", "#2f2c2c"];
 
 export function App() {
-  const [pet, setPet] = usePet(), [tab, setTab] = useState<Tab>("body"), [scene, setScene] = useState<PetScene>(), [failed, setFailed] = useState(false), [scanned, setScanned] = useState(false), [showPet, setShowPet] = useState(true);
+  const [pet, setPet] = usePet(), [tab, setTab] = useState<Tab>("body"), [scene, setScene] = useState<PetScene>(), [failed, setFailed] = useState(false), [scanned, setScanned] = useState(false), [showPet, setShowPet] = useState(true), [look, setLook] = useState<Look>();
   const canvas = useRef<HTMLCanvasElement>(null);
   const change = (patch: Partial<PetState>) => setPet(now => ({ ...now, ...patch }));
 
@@ -49,14 +50,19 @@ export function App() {
     return () => { gone = true; current?.destroy(); };
   }, []);
   useEffect(() => {
-    scene?.update({ body: result.body, coat: pet.coat, loft: result.loft.value, colour: pet.colour, view: !scanned ? "body" : tab === "scan" ? "align" : showPet ? "pet" : "body", garment: !(scanned && tab === "scan") && product && fit ? { product, fit } : undefined });
-  }, [scene, result, pet.coat, pet.colour, product, fit, scanned, tab, showPet]);
+    scene?.update({ body: result.body, coat: pet.coat, loft: result.loft.value, colour: pet.colour, look, view: !scanned ? "body" : tab === "scan" ? "align" : showPet ? "pet" : "body", garment: !(scanned && tab === "scan") && product && fit ? { product, fit } : undefined });
+  }, [scene, result, pet.coat, pet.colour, look, product, fit, scanned, tab, showPet]);
 
   const slide = (field: (typeof SHAPE)[number], value: number) => {
     const shape = { ...pet.shape, [field.key]: value };
     // 示例胸围改动时腰围等比跟随，避免出现胸小腰大的体型。
     if (field.key === "chestGirth") shape.waistGirth = pet.shape.waistGirth * (value / pet.shape.chestGirth);
     change({ shape, ...(field.dimension && { manual: { ...pet.manual, [field.dimension]: true } }) });
+  };
+  // 没有实测背长时，照片只提供比例，大小沿用现在的模型。
+  const wear = ({ look: next, points, ground }: PhotoLook) => {
+    const { neckBase: a, tailBase: b } = points;
+    try { change({ shape: shapeFromPhoto(result.body, points, ground, result.body.backLength / Math.hypot(a.x - b.x, a.y - b.y), result.loft.value) }); setLook(next); } catch { /* 标点不成形时保持原样 */ }
   };
   const clear = (name: Dimension) => change({ tape: { ...pet.tape, [name]: undefined }, ...(name === "back" ? { back: undefined } : { outer: { ...pet.outer, [name]: undefined } }) });
 
@@ -78,7 +84,7 @@ export function App() {
         {problem && <p role="alert" className="note">{problem}</p>}
         {tab === "body" && <section>
           <p>选一个接近的体型，再拖动调整。这些是示例体型，不是品种标准。</p>
-          <div className="chips">{PRESETS.map(item => <button key={item.id} aria-pressed={pet.preset === item.id} onClick={() => { const fresh = fromPreset(item.id); change({ preset: fresh.preset, shape: fresh.shape, coat: fresh.coat, colour: fresh.colour, manual: {}, tape: {}, outer: {}, back: undefined, size: undefined }); }}>{item.name}</button>)}</div>
+          <div className="chips">{PRESETS.map(item => <button key={item.id} aria-pressed={pet.preset === item.id} onClick={() => { setLook(undefined); const fresh = fromPreset(item.id); change({ preset: fresh.preset, shape: fresh.shape, coat: fresh.coat, colour: fresh.colour, manual: {}, tape: {}, outer: {}, back: undefined, size: undefined }); }}>{item.name}</button>)}</div>
           {SHAPE.map(field => {
             const measured = field.dimension && !["example", "manual"].includes(result.measurements[field.dimension].source), value = result.body[field.key];
             return <div className="slider" key={field.key}><label htmlFor={`shape-${field.key}`}>{field.label}</label>
@@ -86,10 +92,11 @@ export function App() {
                 : <input id={`shape-${field.key}`} type="range" min={field.min} max={field.max} step={field.step} value={pet.shape[field.key]} onChange={event => slide(field, Number(event.target.value))} />}
               <output>{value.toFixed(field.step < 0.1 ? 2 : field.step < 1 ? 1 : 0)}{field.unit}</output></div>;
           })}
-          <div className="swatches" role="group" aria-label="毛色">{COLOURS.map(colour => <button key={colour} aria-label={`毛色 ${colour}`} aria-pressed={pet.colour === colour} style={{ background: colour }} onClick={() => change({ colour })} />)}</div>
+          <div className="swatches" role="group" aria-label="毛色">{COLOURS.map(colour => <button key={colour} aria-label={`毛色 ${colour}`} aria-pressed={!look && pet.colour === colour} style={{ background: colour }} onClick={() => { setLook(undefined); change({ colour }); }} />)}</div>
+          {look && <p className="note">现在用的是照片里的毛色，左右两侧相同。它只供观看，不参与量尺寸。点一个纯色可以换掉。</p>}
         </section>}
         {/* 标点保留在页面里，切换标签不会丢。 */}
-        <div hidden={tab !== "photo"}><PhotoPanel chestRatio={pet.shape.chestRatio} onResult={({ back, chest, neck }) => change({ back, outer: { chest, neck } })} /></div>
+        <div hidden={tab !== "photo"}><PhotoPanel chestRatio={pet.shape.chestRatio} onResult={({ back, chest, neck }) => change({ back, outer: { chest, neck } })} onLook={wear} /></div>
         {tab === "fur" && <section>
           <div className="chips">{(Object.keys(COATS) as CoatType[]).map(id => <button key={id} aria-pressed={pet.coat === id} onClick={() => change({ coat: id })}>{COATS[id].label}</button>)}</div>
           <p>相机看到的是蓬松的外表面，商品贴着的是压实后的毛。{result.loft.calibrated ? "已用软尺校准" : "按毛发类型估计"}，这层蓬松厚度约 <b>{result.loft.value.toFixed(1)} cm</b>，误差约 ±{(2 * result.loft.sigma).toFixed(1)} cm。</p>

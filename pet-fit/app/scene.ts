@@ -1,6 +1,6 @@
 import {
   Application, Asset, BLEND_NONE, BLEND_NORMAL, CULLFACE_NONE, Color, DEVICETYPE_WEBGL2, Entity, FILLMODE_NONE, FILTER_LINEAR, FILTER_LINEAR_MIPMAP_LINEAR,
-  ADDRESS_REPEAT, Mat4, Mesh, MeshInstance, PIXELFORMAT_RGBA8, RESOLUTION_AUTO, Quat, SHADOW_PCF3_32F, StandardMaterial, Texture, TONEMAP_ACES, Vec3,
+  ADDRESS_CLAMP_TO_EDGE, ADDRESS_REPEAT, Mat4, Mesh, MeshInstance, PIXELFORMAT_RGBA8, PIXELFORMAT_SRGBA8, RESOLUTION_AUTO, Quat, SHADOW_PCF3_32F, StandardMaterial, Texture, TONEMAP_ACES, Vec3,
   calculateNormals, createGraphicsDevice, createSphere, type GSplatComponent, type Material,
 } from "playcanvas";
 import { configurePreviewRenderer } from "../../src/components/GaussianViewer/PreviewBackend";
@@ -8,6 +8,7 @@ import { alignToBody } from "../core/align";
 import { Body, type BodyParams, type Mesh as BodyMesh } from "../core/body";
 import type { CoatType, Dimension } from "../core/coat";
 import { garmentPatches, loftFactor, patchMesh } from "../core/garment";
+import { bodyPoints, photoMapping, type Look } from "../core/look";
 import type { Product, SizeFit, Tightness } from "../core/sizing";
 
 export const FIT_COLOURS: Record<Tightness, string> = { ok: "#1f9d78", edge: "#e8a317", tight: "#d63d3d", loose: "#3178d4" };
@@ -17,13 +18,15 @@ export interface SceneModel {
   coat: CoatType;
   loft: number;
   colour: string;
+  /** 照片里的毛色花纹，只用于标准模型 */
+  look?: Look;
   garment?: { product: Product; fit: SizeFit };
   /** body 标准模型；align 半透明身体加扫描，用来对齐；pet 只看扫描出来的宠物 */
   view: "body" | "align" | "pet";
 }
 export interface SplatPose { scale: number; yaw: number; pitch: number; roll: number; x: number; y: number; z: number }
 
-type Surface = Pick<BodyMesh, "indices" | "columns" | "uvs"> & { positions: number[] | Float32Array; normals?: number[] };
+type Surface = Pick<BodyMesh, "indices" | "columns" | "uvs"> & { positions: number[] | Float32Array; normals?: number[]; photo?: number[] };
 
 export function eulerAngles([x, y, z, w]: [number, number, number, number]): Pick<SplatPose, "yaw" | "pitch" | "roll"> {
   const angles = new Quat(x, y, z, w).getEulerAngles();
@@ -46,6 +49,7 @@ export class PetScene {
   private readonly abort = new AbortController();
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private materials: Material[] = [];
+  private coatPhoto?: { look: Look; texture: Texture };
   private pending?: SceneModel;
   private splat?: { entity: Entity; asset: Asset };
   private yaw = 62;
@@ -104,19 +108,35 @@ export class PetScene {
     this.size = Math.max(backLength * 1.3 + neckGirth, height * 1.7);
     this.centre = (neckGirth * 0.85 - backLength * 0.25) / 2;
     this.middle = height * 0.62;
+    // 抬头的狗要连耳朵一起放进画面。
+    let peak = 0;
+    for (const { positions } of body.meshes()) for (let i = 1; i < positions.length; i += 3) peak = Math.max(peak, positions[i]);
+    if (peak * 1.2 > this.size * 0.78) { this.size = (peak * 1.2) / 0.78; this.middle = peak * 0.5; }
     const patches = model.garment ? garmentPatches(model.garment.product, model.garment.fit.size, body) : [];
     const inner = model.view === "pet" ? [] : body.meshes(), solid = model.view === "body";
     if (this.splat) this.splat.entity.enabled = !solid;
 
-    const skin = this.material(colourOf(model.colour, model.loft > 1 ? 0.72 : 0.95));
+    const look = solid ? model.look : undefined, picture = look && this.photoTexture(look), mapping = look && photoMapping(body, look);
+    // 每根毛从根到梢用同一处的颜色，所以按贴身的那层取坐标。
+    // 照片里的耳朵形状各不相同，模型的耳朵统一取头顶的颜色。
+    const crown = look && mapping!(bodyPoints(body).crown.x, bodyPoints(body).crown.y * 0.97);
+    const photos = inner.map(mesh => { const out: number[] = []; if (mapping) for (let i = 0; i < mesh.positions.length; i += 3) out.push(...(mesh.part === "ear" ? crown! : mapping(mesh.positions[i], mesh.positions[i + 1]))); return out; });
+    const coat = (factor: number) => {
+      const material = this.material(picture ? new Color(1, 1, 1).mulScalar(Math.min(1, factor)) : colourOf(model.colour, factor));
+      if (picture) { material.diffuseMap = picture; material.diffuseMapUv = 1; material.update(); }
+      return material;
+    };
+    const skin = coat(model.loft > 1 ? 0.72 : 0.95);
+    // 耳朵没有毛层，直接用梢部的亮度。
+    const ear = solid ? coat(1.05) : skin;
     if (!solid) { skin.opacity = 0.35; skin.blendType = BLEND_NORMAL; skin.depthWrite = false; skin.update(); }
-    for (const mesh of inner) this.add(mesh, skin, solid);
+    inner.forEach((mesh, k) => this.add({ ...mesh, photo: photos[k] }, mesh.part === "ear" ? ear : skin, solid));
     const curly = model.coat === "curly", tile = curly ? 0.09 : model.coat === "short" ? 0.2 : 0.12;
     // 只算最内和最外两层，中间各层按比例插值，法线共用。
     const outer = !solid ? [] : body.meshes((q, phi) => model.loft * loftFactor(patches, q, phi, backLength)).map(mesh => ({ ...mesh, normals: smoothNormals(mesh) }));
     const shells = SHELLS[model.coat];
     if (solid) for (let i = 1; i <= shells; i++) {
-      const share = i / shells, fur = this.material(colourOf(model.colour, 0.72 + share * 0.42));
+      const share = i / shells, fur = coat(0.72 + share * 0.42);
       fur.opacityMap = this.noise;
       fur.opacityMapChannel = "r";
       fur.opacityMapTiling.set(tile, tile * (model.coat === "long" ? 0.45 : 1));
@@ -127,7 +147,7 @@ export class PetScene {
         if (mesh.part === "ear") return;
         const from = inner[k].positions, positions = new Float32Array(from.length);
         for (let n = 0; n < positions.length; n++) positions[n] = from[n] + (mesh.positions[n] - from[n]) * share;
-        this.add({ ...mesh, positions }, fur, false);
+        this.add({ ...mesh, positions, photo: photos[k] }, fur, false);
       });
     }
     if (solid) {
@@ -244,11 +264,20 @@ export class PetScene {
     return material;
   }
 
+  private photoTexture(look: Look): Texture {
+    if (this.coatPhoto?.look === look) return this.coatPhoto.texture;
+    this.coatPhoto?.texture.destroy();
+    const texture = new Texture(this.app.graphicsDevice, { width: look.width, height: look.height, format: PIXELFORMAT_SRGBA8, levels: [new Uint8Array(look.rgba)], mipmaps: true, minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR, addressU: ADDRESS_CLAMP_TO_EDGE, addressV: ADDRESS_CLAMP_TO_EDGE, anisotropy: 4 });
+    this.coatPhoto = { look, texture };
+    return texture;
+  }
+
   private add(source: Surface, material: Material, shadow: boolean) {
     const mesh = new Mesh(this.app.graphicsDevice);
     mesh.setPositions(source.positions);
     mesh.setNormals(source.normals ?? smoothNormals(source));
     if (source.uvs.length) mesh.setUvs(0, source.uvs);
+    if (source.photo?.length) mesh.setUvs(1, source.photo);
     mesh.setIndices(source.indices);
     mesh.update();
     this.attach(mesh, material, shadow);
