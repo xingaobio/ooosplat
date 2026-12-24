@@ -56,6 +56,7 @@ export class PetScene {
   private pitch = 12;
   private zoom = 1;
   private size = 60;
+  private tall = 60;
   private middle = 30;
   private centre = 0;
 
@@ -105,13 +106,13 @@ export class PetScene {
     this.clear();
     const body = new Body(model.body), { backLength, height, neckGirth } = model.body;
     // 左边留尾巴，右边留脖子和头。
-    this.size = Math.max(backLength * 1.3 + neckGirth, height * 1.7);
+    this.size = backLength * 1.3 + neckGirth;
     this.centre = (neckGirth * 0.85 - backLength * 0.25) / 2;
-    this.middle = height * 0.62;
-    // 抬头的狗要连耳朵一起放进画面。
+    // 从脚到耳尖都要放进画面。
     let peak = 0;
-    for (const { positions } of body.meshes()) for (let i = 1; i < positions.length; i += 3) peak = Math.max(peak, positions[i]);
-    if (peak * 1.2 > this.size * 0.78) { this.size = (peak * 1.2) / 0.78; this.middle = peak * 0.5; }
+    for (const { positions } of body.meshes()) for (let k = 1; k < positions.length; k += 3) peak = Math.max(peak, positions[k]);
+    this.tall = peak * 1.25;
+    this.middle = peak * 0.5;
     const patches = model.garment ? garmentPatches(model.garment.product, model.garment.fit.size, body) : [];
     const inner = model.view === "pet" ? [] : body.meshes(), solid = model.view === "body";
     if (this.splat) this.splat.entity.enabled = !solid;
@@ -310,7 +311,7 @@ export class PetScene {
   private placeCamera() {
     const yaw = (this.yaw * Math.PI) / 180, pitch = (this.pitch * Math.PI) / 180;
     const aspect = Math.max(0.3, this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight));
-    const distance = ((this.size / Math.min(1.6, aspect)) / (2 * Math.tan((16 * Math.PI) / 180))) / this.zoom;
+    const distance = (Math.max(this.size / aspect, this.tall) / (2 * Math.tan((16 * Math.PI) / 180))) / this.zoom;
     const target = new Vec3(this.centre, this.middle, 0);
     this.camera.setPosition(target.x + Math.cos(yaw) * Math.cos(pitch) * distance, target.y + Math.sin(pitch) * distance, Math.sin(yaw) * Math.cos(pitch) * distance);
     this.camera.lookAt(target);

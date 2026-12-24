@@ -122,7 +122,7 @@ export function guessLandmarks(full: Mask): Landmarks | undefined {
   // 卷尾和背连成一片时，尾根会被抬高，用背线的延长线兜住。
   tailY = Math.max(tailY, my + slope * (base - mx) - depth * 0.12);
   let neckX = chestX;
-  while (neckX < base + back) { const y = topAt(neckX + 1); if (y === undefined || my + slope * (neckX + 1 - mx) - y > depth * 0.1) break; neckX++; }
+  while (neckX < base + back) { const y = topAt(neckX + 1); if (y === undefined || my + slope * (neckX + 1 - mx) - y > depth * 0.18) break; neckX++; }
   const neckY = topAt(neckX)!;
 
   // 脖子：从肩前往斜上方走一小段，找最窄的横截线。走远了会碰到下巴或口鼻。
@@ -146,7 +146,7 @@ export function guessLandmarks(full: Mask): Landmarks | undefined {
   const out = (p: Point): Point => ({ x: ((facesRight ? p.x : W - 1 - p.x) + 0.5) / scale, y: (p.y + 0.5) / scale });
   return {
     points: { neckBase: out({ x: neckX, y: neckY }), tailBase: out({ x: base, y: tailY }), chestTop: out({ x: chestX, y: chest[0] }), chestBottom: out({ x: chestX, y: chest[1] + 1 }), neckTop: out(neck.a), neckBottom: out(neck.b) },
-    facesRight, ground: (ground + 1) / scale, nose: out(nose), crown: out(crown), belly: out({ x: bellyX, y: under ? under[1] : chest[1] }), frontPaw: out({ x: leg, y: ground }), rearPaw: out({ x: hind, y: ground }), sideOn: spread < back * 0.28 && neckX - chestX > back * 0.04,
+    facesRight, ground: (ground + 1) / scale, nose: out(nose), crown: out(crown), belly: out({ x: bellyX, y: under ? under[1] : chest[1] }), frontPaw: out({ x: leg, y: ground }), rearPaw: out({ x: hind, y: ground }), sideOn: spread < back * 0.25,
   };
 }
 
