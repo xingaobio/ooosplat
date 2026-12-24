@@ -3,9 +3,20 @@ import type { OuterGirth } from "./coat";
 
 /**
  * 从已对齐、已换算成厘米的点云（如高斯泼溅中心）量躯干某处的外围。
+ * thickest 是切片半厚的上限：脖子短，切厚了会把头和肩算进去。
  * 取一片薄切片，按角度取稳健外缘，再求凸包周长。
  */
-export function scanGirth(points: ArrayLike<number>, body: Body, q: number, halfThickness = 1.5): OuterGirth {
+export function scanGirth(points: ArrayLike<number>, body: Body, q: number, thickest = 4): OuterGirth {
+  // 点少的模型逐步加厚切片，误差也相应放大。
+  for (const [halfThickness, extra] of [[1.5, 0], [2.5, 0.015], [4, 0.03]]) {
+    if (halfThickness > thickest) break;
+    const outer = slice(points, body, q, halfThickness);
+    if (outer) return { ...outer, sigma: Math.hypot(outer.sigma, outer.value * extra) };
+  }
+  throw new Error("这一圈的点太少，请先把扫描模型和身体模型对齐");
+}
+
+function slice(points: ArrayLike<number>, body: Body, q: number, halfThickness: number): OuterGirth | undefined {
   const ring = body.ringAt(q), axis = [ring.up[1], -ring.up[0]], bins: number[][] = Array.from({ length: 48 }, () => []);
   for (let i = 0; i + 2 < points.length; i += 3) {
     const dx = points[i] - ring.center[0], dy = points[i + 1] - ring.center[1], z = points[i + 2];
@@ -24,7 +35,7 @@ export function scanGirth(points: ArrayLike<number>, body: Body, q: number, half
     outline.push([r * Math.cos(angle), r * Math.sin(angle)]);
   });
   const coverage = outline.length / 48;
-  if (coverage < 0.7) throw new Error("这一圈的点太少，请先把扫描模型和身体模型对齐");
+  if (coverage < 0.7) return undefined;
   const value = hullPerimeter(outline);
   return { value, sigma: value * (0.03 + (1 - coverage) * 0.1), source: "scan" };
 }

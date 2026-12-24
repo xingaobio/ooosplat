@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { alignToBody } from "./align";
 import { Body, CHEST_Q, NECK_Q, ellipseFromGirth, ellipsePerimeter } from "./body";
 import { calibrateLoft, defaultLoft, manualEstimate, outerGirth, removeLoft, tapeEstimate } from "./coat";
 import { garmentPatches, loftFactor, patchContains, patchMesh } from "./garment";
@@ -77,10 +78,23 @@ describe("扫描点云", () => {
     const expected = body.girthAt(CHEST_Q, 0.5);
     expect(Math.abs(scanGirth(points, body, CHEST_Q).value - expected) / expected).toBeLessThan(0.03);
   });
+  it("能把大小、位置和角度都不对的扫描贴回身体", () => {
+    const body = new Body(lab), points = body.meshes().filter(mesh => mesh.part !== "tail").flatMap(mesh => mesh.positions);
+    const turn = 0.12, moved = points.map((_, i) => { const at = i - (i % 3), x = points[at] * 1.12, y = points[at + 1] * 1.12; return [x * Math.cos(turn) - y * Math.sin(turn) + 5, x * Math.sin(turn) + y * Math.cos(turn) - 4, points[at + 2] * 1.12 + 3][i % 3]; });
+    const found = alignToBody(moved, body);
+    expect(Math.abs(found.scale * 1.12 - 1)).toBeLessThan(0.03);
+    expect(Math.abs(found.pitch + turn)).toBeLessThan(0.05);
+    expect(found.error).toBeLessThan(3);
+  });
   it("能发现前后放反的扫描", () => {
     const body = new Body(lab), points = body.meshes().flatMap(mesh => mesh.positions);
     expect(facesForward(points, body)).toBe(true);
     expect(facesForward(points.map((value, i) => i % 3 === 0 ? -value : value), body)).toBe(false);
+  });
+  it("脖子处的点太少时不加厚切片去凑", () => {
+    const body = new Body(lab), points = Array.from({ length: 200 }, (_, i) => body.surface(NECK_Q + 0.17, (i / 200) * 2 * Math.PI)).flat();
+    expect(() => scanGirth(points, body, NECK_Q, 1.5)).toThrow("太少");
+    expect(scanGirth(points, body, NECK_Q).value).toBeGreaterThan(0);
   });
   it("没有对齐时拒绝给数", () => expect(() => scanGirth([500, 0, 0, 501, 0, 0], new Body(lab), CHEST_Q)).toThrow("对齐"));
 });

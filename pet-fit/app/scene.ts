@@ -1,9 +1,10 @@
 import {
   Application, Asset, BLEND_NONE, BLEND_NORMAL, CULLFACE_NONE, Color, DEVICETYPE_WEBGL2, Entity, FILLMODE_NONE, FILTER_LINEAR, FILTER_LINEAR_MIPMAP_LINEAR,
-  ADDRESS_REPEAT, Mat4, Mesh, MeshInstance, PIXELFORMAT_RGBA8, RESOLUTION_AUTO, SHADOW_PCF3_32F, StandardMaterial, Texture, TONEMAP_ACES, Vec3,
+  ADDRESS_REPEAT, Mat4, Mesh, MeshInstance, PIXELFORMAT_RGBA8, RESOLUTION_AUTO, Quat, SHADOW_PCF3_32F, StandardMaterial, Texture, TONEMAP_ACES, Vec3,
   calculateNormals, createGraphicsDevice, createSphere, type GSplatComponent, type Material,
 } from "playcanvas";
 import { configurePreviewRenderer } from "../../src/components/GaussianViewer/PreviewBackend";
+import { alignToBody } from "../core/align";
 import { Body, type BodyParams, type Mesh as BodyMesh } from "../core/body";
 import type { CoatType, Dimension } from "../core/coat";
 import { garmentPatches, loftFactor, patchMesh } from "../core/garment";
@@ -17,12 +18,17 @@ export interface SceneModel {
   loft: number;
   colour: string;
   garment?: { product: Product; fit: SizeFit };
-  /** 有扫描模型时把身体改成半透明，方便对齐 */
-  ghost: boolean;
+  /** body 标准模型；align 半透明身体加扫描，用来对齐；pet 只看扫描出来的宠物 */
+  view: "body" | "align" | "pet";
 }
 export interface SplatPose { scale: number; yaw: number; pitch: number; roll: number; x: number; y: number; z: number }
 
 type Surface = Pick<BodyMesh, "indices" | "columns" | "uvs"> & { positions: number[] | Float32Array; normals?: number[] };
+
+export function eulerAngles([x, y, z, w]: [number, number, number, number]): Pick<SplatPose, "yaw" | "pitch" | "roll"> {
+  const angles = new Quat(x, y, z, w).getEulerAngles();
+  return { pitch: angles.x, yaw: angles.y, roll: angles.z };
+}
 
 const SHELLS: Record<CoatType, number> = { short: 5, double: 9, long: 10, curly: 10 };
 
@@ -99,16 +105,17 @@ export class PetScene {
     this.centre = (neckGirth * 0.85 - backLength * 0.25) / 2;
     this.middle = height * 0.62;
     const patches = model.garment ? garmentPatches(model.garment.product, model.garment.fit.size, body) : [];
-    const inner = body.meshes();
+    const inner = model.view === "pet" ? [] : body.meshes(), solid = model.view === "body";
+    if (this.splat) this.splat.entity.enabled = !solid;
 
     const skin = this.material(colourOf(model.colour, model.loft > 1 ? 0.72 : 0.95));
-    if (model.ghost) { skin.opacity = 0.35; skin.blendType = BLEND_NORMAL; skin.depthWrite = false; skin.update(); }
-    for (const mesh of inner) this.add(mesh, skin, !model.ghost);
+    if (!solid) { skin.opacity = 0.35; skin.blendType = BLEND_NORMAL; skin.depthWrite = false; skin.update(); }
+    for (const mesh of inner) this.add(mesh, skin, solid);
     const curly = model.coat === "curly", tile = curly ? 0.09 : model.coat === "short" ? 0.2 : 0.12;
     // 只算最内和最外两层，中间各层按比例插值，法线共用。
-    const outer = model.ghost ? [] : body.meshes((q, phi) => model.loft * loftFactor(patches, q, phi, backLength)).map(mesh => ({ ...mesh, normals: smoothNormals(mesh) }));
+    const outer = !solid ? [] : body.meshes((q, phi) => model.loft * loftFactor(patches, q, phi, backLength)).map(mesh => ({ ...mesh, normals: smoothNormals(mesh) }));
     const shells = SHELLS[model.coat];
-    if (!model.ghost) for (let i = 1; i <= shells; i++) {
+    if (solid) for (let i = 1; i <= shells; i++) {
       const share = i / shells, fur = this.material(colourOf(model.colour, 0.72 + share * 0.42));
       fur.opacityMap = this.noise;
       fur.opacityMapChannel = "r";
@@ -123,7 +130,7 @@ export class PetScene {
         this.add({ ...mesh, positions }, fur, false);
       });
     }
-    if (!model.ghost) {
+    if (solid) {
       const { eyes, nose, radius } = body.face(), dark = this.material(new Color(0.035, 0.03, 0.03));
       dark.gloss = 0.85; dark.metalness = 0; dark.update();
       const lift = model.loft * 0.3;
@@ -133,7 +140,8 @@ export class PetScene {
     for (const patch of patches) {
       const state = model.garment!.fit.tightness[patch.dimension] ?? "ok";
       const cloth = this.material(colourOf(FIT_COLOURS[state]));
-      const mesh = patchMesh(patch, body);
+      // 扫描的表面含蓬松的毛，商品要放到毛外面才看得见。
+      const mesh = patchMesh(model.view === "pet" ? { ...patch, offset: patch.offset + model.loft + 1 } : patch, body);
       this.add({ ...mesh, columns: 0, uvs: [] }, cloth, true);
     }
     this.placeCamera();
@@ -174,17 +182,31 @@ export class PetScene {
     this.app.renderNextFrame = true;
   }
 
-  /** 按稳健包围盒把扫描粗略放到身体上，剩下的由用户微调。 */
-  guessPose(body: BodyParams, angles = { yaw: 0, pitch: 0, roll: 180 }): SplatPose {
+  /** 按稳健包围盒把扫描粗略放到身体上，剩下的由用户微调。trim 是两端当作漂浮点忽略的比例。 */
+  guessPose(body: BodyParams, angles = { yaw: 0, pitch: 0, roll: 180 }, trim = 0.02): SplatPose {
     const points = this.splatPoints({ ...angles, scale: 1, x: 0, y: 0, z: 0 });
     const range = [0, 1, 2].map(axis => {
       const step = Math.max(1, Math.floor(points.length / 3 / 50000)), values: number[] = [];
       for (let i = axis; i < points.length; i += 3 * step) values.push(points[i]);
       values.sort((a, b) => a - b);
-      return [values[Math.floor(values.length * 0.02)], values[Math.floor(values.length * 0.98)]];
+      return [values[Math.floor(values.length * trim)], values[Math.floor((values.length - 1) * (1 - trim))]];
     });
-    const scale = (body.height * 1.35) / Math.max(1e-6, range[1][1] - range[1][0]);
-    return { ...angles, scale, x: (-scale * (range[0][0] + range[0][1])) / 2 + body.backLength * 0.12, y: -scale * range[1][0], z: (-scale * (range[2][0] + range[2][1])) / 2 };
+    // 按狗体模型从脚到耳尖的高度定大小，前后居中。
+    const low = [Infinity, Infinity], high = [-Infinity, -Infinity];
+    for (const { positions } of new Body(body).meshes()) for (let i = 0; i < positions.length; i += 3) for (const axis of [0, 1]) {
+      low[axis] = Math.min(low[axis], positions[i + axis]); high[axis] = Math.max(high[axis], positions[i + axis]);
+    }
+    const scale = high[1] / Math.max(1e-6, range[1][1] - range[1][0]);
+    return { ...angles, scale, x: (low[0] + high[0] - scale * (range[0][0] + range[0][1])) / 2, y: -scale * range[1][0], z: (-scale * (range[2][0] + range[2][1])) / 2 };
+  }
+
+  /** 在大致位置的基础上自动贴合身体模型。 */
+  alignSplat(pose: SplatPose, body: BodyParams): SplatPose {
+    const { scale, yaw, pitch, move, centre } = alignToBody(this.splatPoints(pose), new Body(body)), degrees = 180 / Math.PI;
+    const turn = new Quat().setFromEulerAngles(0, 0, pitch * degrees).mul(new Quat().setFromEulerAngles(0, yaw * degrees, 0));
+    const at = turn.transformVector(new Vec3(pose.x - centre[0], pose.y - centre[1], pose.z - centre[2])).mulScalar(scale);
+    const angles = turn.mul(new Quat().setFromEulerAngles(pose.pitch, pose.yaw, pose.roll)).getEulerAngles();
+    return { scale: pose.scale * scale, pitch: angles.x, yaw: angles.y, roll: angles.z, x: at.x + centre[0] + move[0], y: at.y + centre[1] + move[1], z: at.z + centre[2] + move[2] };
   }
 
   poseSplat(pose: SplatPose) {

@@ -9,7 +9,7 @@ import { ScanPanel } from "./ScanPanel";
 import { FIT_COLOURS, PetScene } from "./scene";
 import { fromPreset, usePet, type PetState } from "./state";
 
-const TABS = [["body", "体型"], ["photo", "拍照量"], ["fur", "毛发"], ["fit", "试穿"], ["scan", "扫描"]] as const;
+const TABS = [["body", "体型"], ["photo", "拍照量"], ["fur", "毛发"], ["fit", "试穿"], ["scan", "建模"]] as const;
 type Tab = (typeof TABS)[number][0];
 const DIMENSIONS: Dimension[] = ["chest", "neck", "back"];
 const NAMES: Record<Dimension, string> = { chest: "胸围", neck: "颈围", back: "背长" };
@@ -28,7 +28,7 @@ const SHAPE: { key: keyof BodyParams; label: string; min: number; max: number; s
 const COLOURS = ["#e9dfcd", "#d3a055", "#c57f42", "#9a5f3c", "#5a3d2e", "#8b8b8d", "#2f2c2c"];
 
 export function App() {
-  const [pet, setPet] = usePet(), [tab, setTab] = useState<Tab>("body"), [scene, setScene] = useState<PetScene>(), [failed, setFailed] = useState(false), [scanned, setScanned] = useState(false);
+  const [pet, setPet] = usePet(), [tab, setTab] = useState<Tab>("body"), [scene, setScene] = useState<PetScene>(), [failed, setFailed] = useState(false), [scanned, setScanned] = useState(false), [showPet, setShowPet] = useState(true);
   const canvas = useRef<HTMLCanvasElement>(null);
   const change = (patch: Partial<PetState>) => setPet(now => ({ ...now, ...patch }));
 
@@ -49,8 +49,8 @@ export function App() {
     return () => { gone = true; current?.destroy(); };
   }, []);
   useEffect(() => {
-    scene?.update({ body: result.body, coat: pet.coat, loft: result.loft.value, colour: pet.colour, ghost: scanned && tab === "scan", garment: !(scanned && tab === "scan") && product && fit ? { product, fit } : undefined });
-  }, [scene, result, pet.coat, pet.colour, product, fit, scanned, tab]);
+    scene?.update({ body: result.body, coat: pet.coat, loft: result.loft.value, colour: pet.colour, view: !scanned ? "body" : tab === "scan" ? "align" : showPet ? "pet" : "body", garment: !(scanned && tab === "scan") && product && fit ? { product, fit } : undefined });
+  }, [scene, result, pet.coat, pet.colour, product, fit, scanned, tab, showPet]);
 
   const slide = (field: (typeof SHAPE)[number], value: number) => {
     const shape = { ...pet.shape, [field.key]: value };
@@ -68,6 +68,7 @@ export function App() {
       <div className="stage">
         <canvas ref={canvas} tabIndex={0} aria-label="狗的三维模型，拖动旋转，双指或滚轮缩放" />
         {failed && <p className="fallback">这台设备的浏览器不支持 3D 显示，尺寸和选码仍可使用。</p>}
+        {scanned && tab !== "scan" && <div className="switch" role="group" aria-label="显示哪个模型"><button aria-pressed={showPet} onClick={() => setShowPet(true)}>我的宠物</button><button aria-pressed={!showPet} onClick={() => setShowPet(false)}>标准模型</button></div>}
       </div>
       <dl className="sizes">{DIMENSIONS.map(name => { const { value, sigma, source } = result.measurements[name]; return <div key={name} data-source={source}><dt>{NAMES[name]}</dt><dd><b>{value.toFixed(1)}</b> {source !== "example" && `±${(2 * sigma).toFixed(1)} `}cm</dd><dd>{SOURCES[source]}</dd></div>; })}</dl>
     </main>
@@ -98,7 +99,7 @@ export function App() {
           <div className="fields">{DIMENSIONS.map(name => <TapeField key={name} name={name} value={pet.tape[name]} onChange={value => change({ tape: { ...pet.tape, [name]: value } })} />)}</div>
         </section>}
         {tab === "fit" && <FitTab {...{ pet, change, advice, fit, product, needsTape: result.needsTape, measurements: result.measurements }} />}
-        <div hidden={tab !== "scan"}><ScanPanel scene={scene} body={result.body} realBack={["tape", "photo"].includes(result.measurements.back.source)} loaded={scanned} onLoaded={setScanned} onGirths={outer => change({ outer })} /></div>
+        <div hidden={tab !== "scan"}><ScanPanel scene={scene} body={result.body} realBack={["tape", "photo"].includes(result.measurements.back.source)} loaded={scanned} onLoaded={setScanned} onGirths={outer => change({ outer: { ...pet.outer, ...outer } })} /></div>
       </div>
     </aside>
   </div>;

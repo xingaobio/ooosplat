@@ -10,6 +10,6 @@ export default defineConfig({
   // 相对路径，方便放进任意静态目录或 App 内置网页。
   base: "./",
   plugins: [react()],
-  server: { port: 1430, strictPort: true },
+  server: { port: 1430, strictPort: true, proxy: { "/api": "http://127.0.0.1:8000" } },
   build: { target: "es2022", outDir: path.join(root, "../.cache/pet-fit"), emptyOutDir: true, chunkSizeWarningLimit: 3000 },
 });
