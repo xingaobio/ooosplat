@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import platform
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,12 +33,13 @@ class Config:
     @staticmethod
     def from_env() -> "Config":
         env = os.environ
-        engines = Path(env.get("PETFIT_ENGINES", REPO / "engines/linux"))
+        mac = platform.system() == "Darwin"
+        engines = Path(env.get("PETFIT_ENGINES", REPO / ("engines/macos/arm64" if mac else "engines/linux")))
         gpu = env.get("PETFIT_GPU", "auto")
         return Config(
             data=Path(env.get("PETFIT_DATA", REPO / ".cache/pet-fit-server")),
             colmap=engines / "colmap/bin/colmap",
-            brush=engines / "brush/brush_app",
+            brush=engines / ("bin/brush_app" if mac else "brush/brush_app"),
             model=Path(env.get("PETFIT_MODEL", REPO / ".cache/pet-fit-models/deeplab_v3.tflite")),
             splat_transform=Path(env.get("PETFIT_SPLAT_TRANSFORM", REPO / "node_modules/.bin/splat-transform")),
             web=Path(env.get("PETFIT_WEB", REPO / ".cache/pet-fit")),

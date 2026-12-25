@@ -15,6 +15,7 @@ npx vitest run pet-fit
   - `body.ts` 自有参数化狗体，不使用 SMAL；`coat.ts` 毛发三层和软尺校准；`photo.ts` 卡片定尺度；`silhouette.ts` 从轮廓自动标点；`look.ts` 把照片的比例和毛色贴到狗体上；`scan.ts` 从点云量围度；`measure.ts` 合并各来源；`sizing.ts` 选码和 CSV；`garment.ts` 示意版型。
 - `app/`：React 界面和 PlayCanvas 场景。`segment.ts` 在浏览器里抠图。
 - `prepare.mjs`：把 LiteRT.js 运行时和 DeepLab v3 模型（都是 Apache-2.0）放到 `.cache/pet-fit-public/vision`。部署时它们和页面放在一起，约 25 MB，每台设备只会下载其中约 14 MB。
+- `studio/`：猫狗数据平台的页面，见 [studio/README.md](studio/README.md)。
 - `server/`：上传视频自动重建的服务，见 [server/README.md](server/README.md)。
 
 ## 规则
