@@ -61,7 +61,15 @@ class Pipeline:
         ply = self.train(work, model)
         self.report("finish", 0.96)
         result = self.finish(ply, out, views, cameras, masks)
+        self.archive(work, out, views, masks)
         return {**result, "frames": len(names), "registered": registered}
+
+    # 数据平台要留下更多中间结果，见 studio/jobs.py；给用户用的服务什么都不留。
+    def save_points(self, out: Path, points: np.ndarray) -> None:
+        """points 已经转正：x 朝头，y 朝上。"""
+
+    def archive(self, work: Path, out: Path, views: list[geometry.View], masks: dict[str, np.ndarray]) -> None:
+        """训练完成后，工作目录删除前。"""
 
     # 取画面 ---------------------------------------------------------------
     def frames(self, uploads: Path, work: Path) -> list[str]:
@@ -207,6 +215,7 @@ class Pipeline:
         turn = geometry.upright(views, points[keep])
         out.mkdir(parents=True, exist_ok=True)
         geometry.write_ply(out / "model.ply", data[keep])
+        self.save_points(out, points[keep] @ turn.T)
         name = "model.ply"
         if self.config.splat_transform.exists():
             # SOG 约为 PLY 的十分之一，手机下载快很多。压缩失败不影响结果。

@@ -1,0 +1,276 @@
+"""后台处理。轻的任务（侧面照）和重的任务（3D 重建）各用一个线程，照片不用等视频。"""
+from __future__ import annotations
+
+import json
+import logging
+import shutil
+import threading
+from pathlib import Path
+from typing import Any, Callable
+
+import numpy as np
+from PIL import Image
+
+from .. import geometry
+from ..config import Config
+from ..pipeline import Cancelled, Pipeline, UserError, read_rgb
+from ..segment import PetSegmenter
+from .db import Database
+from .files import Files, check_video, grab, open_photo, save_photo
+from .measure import Measurer
+
+log = logging.getLogger("petfit.studio")
+SIDE_FRAMES = 40
+SET_PHOTOS = 20
+
+
+class StudioPipeline(Pipeline):
+    """和给用户用的重建相同，多留下量尺寸的点云，以及以后训练模型用的画面、蒙版和相机。"""
+
+    def save_points(self, out: Path, points: np.ndarray) -> None:
+        points.astype("<f4").tofile(out / "points.f32")
+
+    def archive(self, work: Path, out: Path, views: list[geometry.View], masks: dict[str, np.ndarray]) -> None:
+        target = out / "dataset"
+        for name in ("images", "masks"):
+            (target / name).mkdir(parents=True)
+        for name, mask in masks.items():
+            shutil.copy(work / "images" / name, target / "images")
+            Image.fromarray(mask).save(target / "masks" / f"{Path(name).stem}.png")
+        shutil.copytree(work / "dataset/sparse/0", target / "sparse")
+
+
+class Lane(threading.Thread):
+    """一次处理一个。"""
+
+    def __init__(self, kind: str, db: Database, ready: Callable[[], bool], work: Callable[[dict, threading.Event], dict]):
+        super().__init__(daemon=True, name=f"studio-{kind}")
+        self.kind, self.db, self.ready, self.work = kind, db, ready, work
+        self.wake, self.closing = threading.Event(), threading.Event()
+        self._current: tuple[str, threading.Event] | None = None
+        self._lock = threading.Lock()
+
+    def cancel(self, run: str) -> None:
+        with self._lock:
+            if self._current and self._current[0] == run:
+                self._current[1].set()
+
+    def close(self) -> None:
+        self.closing.set()
+        self.wake.set()
+        with self._lock:
+            if self._current:
+                self._current[1].set()
+        self.join(15)
+
+    def run(self) -> None:
+        while not self.closing.is_set():
+            job = self.db.take(self.kind) if self.ready() else None
+            if not job:
+                self.wake.wait(5)
+                self.wake.clear()
+                continue
+            cancel = threading.Event()
+            with self._lock:
+                self._current = (job["id"], cancel)
+            # 登记之前就已删除的不再开始。
+            if self.closing.is_set() or not self.db.one("SELECT id FROM runs WHERE id=?", job["id"]):
+                cancel.set()
+            try:
+                self.db.finish(job["id"], "done", result=self.work(job, cancel))
+            except Cancelled:
+                pass  # 关闭时保持 running，下次启动重新排队；被删除的已经没有记录。
+            except UserError as error:
+                self.db.finish(job["id"], "failed", str(error))
+            except Exception:
+                log.exception("处理 %s 失败", job["id"])
+                self.db.finish(job["id"], "failed", "处理时出错了，请重试。详细原因在运行平台的窗口里。")
+            finally:
+                with self._lock:
+                    self._current = None
+
+
+class Processor:
+    def __init__(self, config: Config, db: Database, files: Files, measurer: Measurer):
+        self.config, self.db, self.files, self.measurer = config, db, files, measurer
+        self.side = Lane("side", db, lambda: not self.missing("side"), self.do_side)
+        self.scan = Lane("scan", db, lambda: not self.missing("scan"), self.do_scan)
+        self._segmenters: dict[str, PetSegmenter] = {}
+
+    def missing(self, kind: str) -> list[str]:
+        """还缺哪些程序。缺的时候任务留在队列里，装好后自动继续。"""
+        engines = self.config.missing()
+        return self.measurer.missing() + [name for name in engines if kind == "scan" or name == "抠图模型"]
+
+    def start(self) -> None:
+        self.side.start()
+        self.scan.start()
+
+    def close(self) -> None:
+        self.side.close()
+        self.scan.close()
+
+    def cancel(self, runs: list[str]) -> None:
+        for run in runs:
+            self.side.cancel(run)
+            self.scan.cancel(run)
+
+    def segmenter(self, lane: str):
+        # 解释器不能跨线程共用。
+        if lane not in self._segmenters:
+            self._segmenters[lane] = PetSegmenter(self.config.model)
+        return self._segmenters[lane]
+
+    # 排队 -----------------------------------------------------------------
+    def add_media(self, media: dict) -> None:
+        with self.db.transaction():
+            self.db.queue(media["record"], "side", media["id"])
+            if media["kind"] == "video":
+                self.db.queue(media["record"], "scan", media["id"])
+        self.wake()
+
+    def redo(self, media: dict) -> None:
+        with self.db.transaction():
+            # 做好的 3D 模型留到新的做完再换。
+            self.db.all("DELETE FROM runs WHERE media=? AND (state='failed' OR (state='done' AND kind='side'))", media["id"])
+            waiting = {run["kind"] for run in self.db.all("SELECT kind FROM runs WHERE media=? AND state IN ('queued','running')", media["id"])}
+            for kind in ("side", "scan") if media["kind"] == "video" else ("side",):
+                if kind not in waiting:
+                    self.db.queue(media["record"], kind, media["id"])
+        self.wake()
+
+    def add_photo_set(self, record: str) -> bool:
+        """同一条记录的照片够多时，一起做 3D 重建。"""
+        with self.db.transaction():
+            if self.db.one("SELECT id FROM runs WHERE record=? AND media IS NULL AND state IN ('queued','running')", record):
+                return False
+            if len(self.photos(record)) < SET_PHOTOS:
+                raise UserError(f"3D 重建至少要 {SET_PHOTOS} 张绕着拍的照片。")
+            self.db.queue(record, "scan", None)
+        self.wake()
+        return True
+
+    def photos(self, record: str) -> list[dict]:
+        return self.db.all("SELECT * FROM media WHERE record=? AND kind='photo' ORDER BY created", record)
+
+    def wake(self) -> None:
+        self.side.wake.set()
+        self.scan.wake.set()
+
+    # 侧面照 ---------------------------------------------------------------
+    def species(self, record: str) -> str:
+        found = self.db.one("SELECT species FROM pets JOIN records ON records.pet=pets.id WHERE records.id=?", record)
+        if not found:
+            raise Cancelled
+        return found["species"]
+
+    def do_side(self, run: dict, cancel: threading.Event) -> dict:
+        media = self.db.one("SELECT * FROM media WHERE id=?", run["media"])
+        if cancel.is_set() or not media:
+            raise Cancelled
+        species, folder, work = self.species(run["record"]), self.files.derived(media["id"]), self.files.temporary(run["id"])
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir()
+        try:
+            if media["kind"] == "photo":
+                result = self.one_side([folder / "image.jpg"], species, work, folder, cancel)
+            elif media["points"]:
+                # 人工标过的画面不再更换，否则标点就对不上了。
+                result = self.one_side([folder / "image.jpg"], species, work, folder, cancel)
+            else:
+                self.db.report(run["id"], "frames", 0.05)
+                video = self.files.original(media)
+                shots = grab(video, work / "frames", check_video(video), SIDE_FRAMES, 1280)
+                result = self.one_side(shots, species, work, folder, cancel, lambda share: self.db.report(run["id"], "cutout", 0.1 + 0.8 * share))
+            if media["points"]:
+                result.update(self.from_points(json.loads(media["points"]), species))
+            return result
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+            if not self.db.one("SELECT id FROM media WHERE id=?", media["id"]):
+                shutil.rmtree(folder, ignore_errors=True)
+
+    def one_side(self, shots: list[Path], species: str, work: Path, folder: Path, cancel: threading.Event, report: Callable[[float], None] = lambda _: None) -> dict[str, Any]:
+        """在几张画面里找最正的侧面，抠图、标点、量比例。"""
+        masks, segmenter = {}, self.segmenter("side")
+        for i, shot in enumerate(shots):
+            if cancel.is_set():
+                raise Cancelled
+            mask = segmenter.mask(read_rgb(shot))
+            if mask is not None:
+                (work / f"{i}.mask").write_bytes((mask > 0).astype(np.uint8).tobytes())
+                masks[i] = mask
+            report((i + 1) / len(shots))
+        found = self.measurer.ask(kind="side", species=species, masks=[{"path": str(work / f"{i}.mask"), "width": m.shape[1], "height": m.shape[0]} for i, m in masks.items()]) if masks else []
+        # 正侧面时身体看起来最长。最长的一张可能是误判，画面多时取第二长。
+        ranked = sorted(((a["trusted"], a["raw"]["back"] / a["raw"]["height"], i, a) for i, a in zip(masks, found) if a), key=lambda r: r[:2], reverse=True)
+        chosen = ranked[1] if len(ranked) > 3 and ranked[1][0] else ranked[0] if ranked else None
+        index = chosen[2] if chosen else next(iter(masks), 0)
+        if len(shots) > 1:
+            save_photo(open_photo(shots[index]), folder)
+        if index in masks:
+            Image.fromarray(masks[index]).save(folder / "mask.png")
+        with Image.open(folder / "image.jpg") as image:
+            size = {"width": image.width, "height": image.height}
+        if not chosen:
+            return {**size, "note": "没有找到站立的正侧面，已存档。需要时可以手动标点。" if masks else "没有认出猫或狗，已存档。需要时可以手动标点。"}
+        answer = chosen[3]
+        if answer["trusted"]:
+            return {**size, "auto": answer["landmarks"], "raw": answer["raw"], "note": ""}
+        # 不可信的只留作手动调整的起点，不给尺寸。
+        note = "自动标点的比例不太对，请检查标点。常见原因是扭头、没站直，或者把旁边的人也抠进来了。" if answer["landmarks"]["sideOn"] else "看起来是斜着拍的，尺寸会不准。请换一张正侧面照片。"
+        return {**size, "auto": answer["landmarks"], "note": note}
+
+    def from_points(self, marked: dict, species: str) -> dict[str, Any]:
+        """人工检查过的标点 → 比例。"""
+        out: dict[str, Any] = {"note": "", "checked": True}
+        points = marked["points"]
+        card = [points.get("cardA"), points.get("cardB")]
+        if all(card):
+            out["card"] = float(np.hypot(card[0]["x"] - card[1]["x"], card[0]["y"] - card[1]["y"]))
+        body = {name: p for name, p in points.items() if name not in ("cardA", "cardB", "ground", "belly")}
+        out["raw"] = self.measurer.ask(kind="points", species=species, points=body, ground=points["ground"]["y"], **({"belly": points["belly"]} if points.get("belly") else {}))
+        return out
+
+    # 3D 重建 --------------------------------------------------------------
+    def do_scan(self, run: dict, cancel: threading.Event) -> dict:
+        species = self.species(run["record"])
+        uploads, work, out = (self.files.temporary(f"{run['id']}-{name}") for name in ("in", "work", "out"))
+        for folder in (uploads, work, out):
+            shutil.rmtree(folder, ignore_errors=True)
+        uploads.mkdir()
+        try:
+            if run["media"]:
+                media = self.db.one("SELECT * FROM media WHERE id=?", run["media"])
+                if not media:
+                    raise Cancelled
+                (uploads / f"0000{media['suffix']}").symlink_to(self.files.original(media).resolve())
+            else:
+                for i, media in enumerate(self.photos(run["record"])):
+                    (uploads / f"{i:04d}.jpg").symlink_to((self.files.derived(media["id"]) / "image.jpg").resolve())
+            result = self.pipeline(run["id"], cancel).run(uploads, work, out)
+            result["note"] = ""
+            try:
+                measured = self.measurer.ask(kind="scan", species=species, path=str(out / "points.f32"))
+                result |= measured
+                if measured["method"] == "align":
+                    result["note"] = "没能在模型上找准颈根和尾根，尺寸是整体贴合得到的，误差会大一些。"
+            except RuntimeError as error:
+                log.warning("量不出尺寸：%s", error)
+                result["note"] = "模型做好了，但自动量不出尺寸。常见原因是没有站直。"
+            with self.db.transaction():
+                if cancel.is_set() or not self.db.one("SELECT id FROM runs WHERE id=?", run["id"]):
+                    raise Cancelled
+                shutil.move(out, self.files.derived(run["id"]))
+                # 同一素材只留最新的模型。
+                old = self.db.all("SELECT id FROM runs WHERE record=? AND kind='scan' AND media IS ? AND id<>? AND state IN ('done','failed')", run["record"], run["media"], run["id"])
+                for row in old:
+                    self.db.all("DELETE FROM runs WHERE id=?", row["id"])
+            self.files.remove([], [row["id"] for row in old])
+            return result
+        finally:
+            for folder in (uploads, work, out):
+                shutil.rmtree(folder, ignore_errors=True)
+
+    def pipeline(self, run: str, cancel: threading.Event) -> Pipeline:
+        return StudioPipeline(self.config, self.segmenter("scan"), lambda stage, progress: self.db.report(run, stage, progress), cancel)

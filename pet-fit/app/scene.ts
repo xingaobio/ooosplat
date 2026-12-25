@@ -5,7 +5,7 @@ import {
 } from "playcanvas";
 import { configurePreviewRenderer } from "../../src/components/GaussianViewer/PreviewBackend";
 import { alignToBody } from "../core/align";
-import { Body, type BodyParams, type Mesh as BodyMesh } from "../core/body";
+import { Body, type BodyParams, type Mesh as BodyMesh, type Species } from "../core/body";
 import type { CoatType, Dimension } from "../core/coat";
 import { garmentPatches, loftFactor, patchMesh } from "../core/garment";
 import { bodyPoints, photoMapping, type Look } from "../core/look";
@@ -15,6 +15,7 @@ export const FIT_COLOURS: Record<Tightness, string> = { ok: "#1f9d78", edge: "#e
 
 export interface SceneModel {
   body: BodyParams;
+  species?: Species;
   coat: CoatType;
   loft: number;
   colour: string;
@@ -104,7 +105,7 @@ export class PetScene {
 
   private rebuild(model: SceneModel) {
     this.clear();
-    const body = new Body(model.body), { backLength, height, neckGirth } = model.body;
+    const body = new Body(model.body, model.species), { backLength, height, neckGirth } = model.body;
     // 左边留尾巴，右边留脖子和头。
     this.size = backLength * 1.3 + neckGirth;
     this.centre = (neckGirth * 0.85 - backLength * 0.25) / 2;

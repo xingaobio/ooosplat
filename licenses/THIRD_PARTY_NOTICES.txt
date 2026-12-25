@@ -308,6 +308,15 @@ License: Apache-2.0
 License text: LICENSE
 Source: https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter
 
+pillow-heif (pet-fit data platform only, installed by pip, not distributed here)
+-------------------------------------------------------------------------------
+Version: 1.9.0
+Use: Read HEIC photos taken with an iPhone.
+License: see the LICENSE files inside the installed package. Its wheels contain
+libheif and codec libraries under LGPL and GPL terms, so review them before
+shipping the platform to other people.
+Source: https://github.com/bigcat88/pillow_heif
+
 Exact native engine archive and executable SHA-256 values are recorded in
 engines/manifest.json for Windows, engines/manifest.linux.json for the Ubuntu
 24.04 Alpha, and engines/manifest.macos.json for Apple Silicon macOS.
