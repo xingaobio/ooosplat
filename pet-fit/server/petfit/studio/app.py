@@ -18,7 +18,7 @@ from starlette.background import BackgroundTask
 
 from ..config import Config
 from ..pipeline import UserError
-from . import exchange
+from . import exchange, references
 from .db import Database, new_id
 from .files import PHOTOS, VIDEOS, Files, check_video, grab, open_photo, save_photo, save_thumb
 from .jobs import Processor
@@ -38,6 +38,7 @@ OPTIONAL = {"belly", "cardA", "cardB"}
 def create_app(config: Config, script: Path, web: Path, processor_type: type[Processor] = Processor) -> FastAPI:
     db, files, measurer = Database(config.data / "library.sqlite"), Files(config.data), Measurer(script)
     library, processor = Library(db), processor_type(config, db, files, measurer)
+    references.sync(db)
     token = hmac.new(config.key.encode(), b"petfit-studio", hashlib.sha256).hexdigest()
     failures: list[float] = []
 
@@ -280,6 +281,32 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
     def reconstruct(id: str) -> None:
         find("records", id)
         processor.add_photo_set(id)
+
+    # 参考数据 -------------------------------------------------------------
+    @app.get("/api/references", dependencies=guard)
+    def reference_list() -> dict:
+        return {"kinds": references.KINDS, "sizes": references.SIZES, "items": references.listing(db, files)}
+
+    def reference(id: str) -> dict[str, Any]:
+        found = db.one("SELECT * FROM refs WHERE id=?", id)
+        if not found:
+            raise HTTPException(404, "没有这条参考数据")
+        return found
+
+    @app.post("/api/references/{id}/image", dependencies=guard, status_code=204)
+    def reference_download(id: str) -> None:
+        references.save_picture(files, reference(id))
+
+    @app.get("/api/references/{id}/image", dependencies=guard)
+    def reference_image(id: str) -> FileResponse:
+        path = references.picture(files, reference(id)["id"])
+        if not path.exists():
+            raise HTTPException(404, "图片还没有下载")
+        return FileResponse(path, headers={"cache-control": "private, max-age=86400", "x-content-type-options": "nosniff"})
+
+    @app.get("/api/references.csv", dependencies=guard)
+    def reference_csv() -> Response:
+        return sheet(exchange.write(references.export_rows(db)), "pet-references.csv")
 
     # 修正、导入和导出 -----------------------------------------------------
     @app.get("/api/calibration", dependencies=guard)

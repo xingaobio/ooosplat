@@ -1,7 +1,7 @@
 import type { CoatType } from "../core/coat";
 import type { Raw } from "../core/analyse";
 import type { Point } from "../core/photo";
-import type { Landmarks } from "../core/silhouette";
+import type { BodyPoint, Landmarks } from "../core/silhouette";
 import type { Species } from "../core/species";
 
 export type Method = "photo" | "scan";
@@ -25,6 +25,9 @@ export interface Calibration {
   parameters: { kind: "k" | "loft"; species: Species; what: string[]; value: number; sigma: number; start: number }[];
   versions: { id: number; active: boolean; created: number; pets: number; count: number; percent: Record<"plain" | "retrained", number> }[];
 }
+
+export interface Reference { id: string; kind: string; species: Species; breed: string; name: string; pose: string; maker: string; page: string; image: string; note: string; saved: boolean; sizes: Record<string, number>; points: Record<BodyPoint | "belly", Point> & { ground: number } | null }
+export interface References { kinds: Record<string, string>; sizes: Record<string, string>; items: Reference[] }
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }

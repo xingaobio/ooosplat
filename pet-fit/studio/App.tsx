@@ -3,9 +3,10 @@ import { AccuracyPage } from "./AccuracyPage";
 import { ApiError, call, fileUrl, type Options, type Pet, type PetSummary } from "./api";
 import { ExchangePage } from "./ExchangePage";
 import { PetPage } from "./PetPage";
+import { ReferencePage } from "./ReferencePage";
 
-type Page = "pets" | "accuracy" | "exchange";
-const PAGES: [Page, string][] = [["pets", "档案"], ["accuracy", "准确度"], ["exchange", "导入导出"]];
+type Page = "pets" | "accuracy" | "references" | "exchange";
+const PAGES: [Page, string][] = [["pets", "档案"], ["accuracy", "准确度"], ["references", "参考数据"], ["exchange", "导入导出"]];
 
 /** 地址栏记住位置，刷新后还在原处。 */
 function readPlace(): { page: Page; pet?: string } {
@@ -68,6 +69,7 @@ function Studio({ options, onOptions }: { options: Options; onOptions: (options:
       <main>{place.pet ? <PetPage key={place.pet} id={place.pet} options={options} onChanged={() => void refresh()} /> : pets && <Welcome empty={!pets.length} />}</main>
     </div>}
     {place.page === "accuracy" && <main className="wide"><AccuracyPage options={options} /></main>}
+    {place.page === "references" && <main className="wide"><ReferencePage options={options} /></main>}
     {place.page === "exchange" && <main className="wide"><ExchangePage options={options} pets={pets ?? []} onChanged={() => void refresh()} /></main>}
   </div>;
 }

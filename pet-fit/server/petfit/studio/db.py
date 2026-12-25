@@ -38,7 +38,13 @@ CREATE INDEX runs_record ON runs(record);
 CREATE INDEX runs_state ON runs(state, kind);
 CREATE TABLE calibrations (id INTEGER PRIMARY KEY, active INTEGER NOT NULL DEFAULT 0, fit TEXT NOT NULL, report TEXT NOT NULL, created REAL NOT NULL);
 """
-VERSION = 1
+# 第 2 版加入网上收集的参考数据。
+REFS = """
+CREATE TABLE refs (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, species TEXT NOT NULL, breed TEXT NOT NULL, name TEXT NOT NULL, pose TEXT NOT NULL,
+  maker TEXT NOT NULL, page TEXT NOT NULL, image TEXT NOT NULL, sizes TEXT NOT NULL, points TEXT NOT NULL, note TEXT NOT NULL);
+"""
+VERSION = 2
 
 
 def new_id() -> str:
@@ -56,8 +62,8 @@ class Database:
         version = self._db.execute("PRAGMA user_version").fetchone()[0]
         if version > VERSION:
             raise RuntimeError("数据库是用更新版本的平台创建的，请先更新代码。")
-        if version == 0:
-            self._db.executescript(f"BEGIN;{SCHEMA}PRAGMA user_version={VERSION};COMMIT;")
+        if version < VERSION:
+            self._db.executescript(f"BEGIN;{'' if version else SCHEMA}{REFS}PRAGMA user_version={VERSION};COMMIT;")
         # 上次运行到一半的从头再来。
         self._db.execute("UPDATE runs SET state='queued', stage='', progress=0 WHERE state='running'")
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ..pipeline import UserError
+from . import references
 from .db import Database
 from .files import Files
 from .library import Library, clean_measurements, clean_pet, clean_record, day
@@ -118,9 +119,10 @@ def export_rows(library: Library, details: bool) -> list[list[Any]]:
 
 
 def export_zip(library: Library, files: Files, path: Path) -> None:
-    """去掉定位信息的图片、蒙版、标点、模型和表格。原始照片和视频不放进去。"""
+    """去掉定位信息的图片、蒙版、标点、模型和表格，以及参考数据的尺寸和链接。原始照片和视频不放进去。"""
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as archive:
         archive.writestr("measurements.csv", write(export_rows(library, True)), zipfile.ZIP_DEFLATED)
+        archive.writestr("references.csv", write(references.export_rows(library.db)), zipfile.ZIP_DEFLATED)
         pets = [library.pet(item["id"]) for item in library.pets()]
         archive.writestr("data.json", json.dumps({"pets": pets, "calibration": library.fit()[0].to_json()}, ensure_ascii=False, indent=1), zipfile.ZIP_DEFLATED)
         for pet in pets:

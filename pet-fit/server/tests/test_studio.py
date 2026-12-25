@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import sqlite3
 import time
 import zipfile
 from pathlib import Path
@@ -11,9 +12,9 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from petfit.config import Config
-from petfit.studio import calibrate, exchange
+from petfit.studio import calibrate, exchange, references
 from petfit.studio.app import create_app
-from petfit.studio.db import Database
+from petfit.studio.db import SCHEMA, Database
 from petfit.studio.jobs import Processor
 from petfit.studio.measure import Measurer, estimates
 from petfit.studio.names import COATS
@@ -349,3 +350,42 @@ def test_changing_species_measures_again(client, monkeypatch):
     assert changed.status_code == 200 and changed.json()["species"] == "cat"
     assert settle(client, pet["id"])["records"][0]["runs"][0]["state"] == "done"
     assert asked == [("side", "dog"), ("side", "cat")]
+
+
+def test_references_are_kept_apart(client, tmp_path, monkeypatch):
+    data = client.get("/api/references").json()
+    items = {item["id"]: item for item in data["items"]}
+    assert len(items) == len(references.read_catalogue()) > 100
+    for item in items.values():
+        assert item["kind"] in data["kinds"] and item["species"] in ("dog", "cat") and item["sizes"]
+        assert item["page"].startswith("https://") and (not item["image"] or item["image"].startswith("https://"))
+        assert item["points"] is None or {"neckBase", "tailBase", "chestTop", "chestBottom", "neckTop", "neckBottom", "belly", "ground"} == item["points"].keys() and item["sizes"]["back"]
+    # 不算进档案，也不参与修正。
+    assert client.get("/api/pets").json() == [] and client.get("/api/calibration").json()["count"] == 0
+    asked = []
+    monkeypatch.setattr(references, "fetch", lambda url: asked.append(url) or picture())
+    assert client.get("/api/references/ddog-ares/image").status_code == 404
+    for _ in range(2):
+        assert client.post("/api/references/ddog-ares/image").status_code == 204
+    assert asked == [items["ddog-ares"]["image"]]
+    assert client.get("/api/references/ddog-ares/image").headers["content-type"] == "image/jpeg"
+    assert client.post("/api/references/nothing/image").status_code == 404
+    assert client.post("/api/references/mm-siamese/image").status_code == 400
+    monkeypatch.setattr(references, "fetch", lambda url: b"<html>")
+    assert client.post("/api/references/ddog-casper/image").status_code == 400
+    assert client.get("/api/references.csv").text.count("\n") == len(items) + 1
+    assert "references.csv" in zipfile.ZipFile(io.BytesIO(client.get("/api/export.zip").content)).namelist()
+
+
+def test_first_version_database_is_upgraded(tmp_path):
+    path = tmp_path / "old.sqlite"
+    old = sqlite3.connect(path)
+    old.executescript(f"{SCHEMA}PRAGMA user_version=1;")
+    old.execute("INSERT INTO pets VALUES ('a','旺财','dog','','','','short','',1,1)")
+    old.commit()
+    old.close()
+    db = Database(path)
+    references.sync(db)
+    references.sync(db)
+    assert db.one("SELECT code FROM pets")["code"] == "旺财" and db.one("SELECT COUNT(*) n FROM refs")["n"] == len(references.read_catalogue())
+    db.close()
