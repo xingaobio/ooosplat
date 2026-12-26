@@ -40,6 +40,7 @@ sources=(); while IFS= read -r file; do sources+=("$file"); done < <(find pet-fi
 once web "$(sum package-lock.json "${sources[@]}")" npm run build:pet-studio || stop "页面没有生成成功。"
 model=.cache/pet-fit-public/vision/deeplab_v3.tflite; mkdir -p .cache/pet-fit-models
 cmp -s "$model" .cache/pet-fit-models/deeplab_v3.tflite || cp "$model" .cache/pet-fit-models/
+echo "第一次启动要下载约 190 MB 的识别模型。"; node pet-fit/studio/fetch-model.mjs || echo "缺的模型下次启动会再下载。这次照常可用，只是需要多选几次、多标几次点。"
 
 # 3D 重建用的 COLMAP 和 Brush。装不上时，照片功能照常使用。
 engines() {

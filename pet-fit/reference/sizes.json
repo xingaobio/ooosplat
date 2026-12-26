@@ -1,0 +1,25 @@
+[
+  {"kind": "harness", "name": "临时胸背", "rows": [
+    {"size": "3XS", "chestLow": 22, "chestHigh": 30, "neckLow": 13, "neckHigh": 21},
+    {"size": "2XS", "chestLow": 28, "chestHigh": 36, "neckLow": 16, "neckHigh": 26},
+    {"size": "XS", "chestLow": 34, "chestHigh": 44, "neckLow": 19, "neckHigh": 31},
+    {"size": "S", "chestLow": 42, "chestHigh": 54, "neckLow": 24, "neckHigh": 38},
+    {"size": "M", "chestLow": 52, "chestHigh": 67, "neckLow": 30, "neckHigh": 48},
+    {"size": "L", "chestLow": 64, "chestHigh": 82, "neckLow": 36, "neckHigh": 58},
+    {"size": "XL", "chestLow": 78, "chestHigh": 100, "neckLow": 44, "neckHigh": 71},
+    {"size": "2XL", "chestLow": 96, "chestHigh": 120, "neckLow": 55, "neckHigh": 85}
+  ]},
+  {"kind": "clothes", "name": "临时衣服", "rows": [
+    {"size": "3XS", "chest": 27, "neck": 19, "length": 19},
+    {"size": "2XS", "chest": 31, "neck": 22, "length": 22},
+    {"size": "XS", "chest": 36, "neck": 25, "length": 25},
+    {"size": "S", "chest": 41, "neck": 29, "length": 29},
+    {"size": "M", "chest": 47, "neck": 33, "length": 33},
+    {"size": "L", "chest": 54, "neck": 38, "length": 38},
+    {"size": "XL", "chest": 62, "neck": 43, "length": 43},
+    {"size": "2XL", "chest": 71, "neck": 50, "length": 50},
+    {"size": "3XL", "chest": 82, "neck": 57, "length": 57},
+    {"size": "4XL", "chest": 94, "neck": 66, "length": 66},
+    {"size": "5XL", "chest": 108, "neck": 76, "length": 76}
+  ]}
+]

@@ -44,7 +44,15 @@ CREATE TABLE refs (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, species TEXT NOT NULL, breed TEXT NOT NULL, name TEXT NOT NULL, pose TEXT NOT NULL,
   maker TEXT NOT NULL, page TEXT NOT NULL, image TEXT NOT NULL, sizes TEXT NOT NULL, points TEXT NOT NULL, note TEXT NOT NULL);
 """
-VERSION = 2
+# 第 3 版：自动判断物种、品种和毛型。auto 是还可以由平台自动填的字段，人改过的就不再动。
+AUTO = """
+ALTER TABLE pets ADD COLUMN guess TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE pets ADD COLUMN auto TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE records ADD COLUMN fur TEXT NOT NULL DEFAULT 'normal';
+CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+STEPS = (SCHEMA, REFS, AUTO)
+VERSION = len(STEPS)
 
 
 def new_id() -> str:
@@ -63,7 +71,7 @@ class Database:
         if version > VERSION:
             raise RuntimeError("数据库是用更新版本的平台创建的，请先更新代码。")
         if version < VERSION:
-            self._db.executescript(f"BEGIN;{'' if version else SCHEMA}{REFS}PRAGMA user_version={VERSION};COMMIT;")
+            self._db.executescript(f"BEGIN;{''.join(STEPS[version:])}PRAGMA user_version={VERSION};COMMIT;")
         # 上次运行到一半的从头再来。
         self._db.execute("UPDATE runs SET state='queued', stage='', progress=0 WHERE state='running'")
 

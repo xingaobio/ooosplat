@@ -32,5 +32,15 @@ SPECIES = {"dog": "狗", "cat": "猫"}
 SEXES = {"": "未填", "male": "公", "female": "母"}
 # 蓬松厚度的初始估计和一个标准差（厘米），与 core/coat.ts 的 COATS 相同，由测试保证。
 COATS = {"short": ("短毛", 0.3, 0.15), "double": ("双层毛", 1.6, 0.6), "long": ("长毛", 2.8, 1.1), "curly": ("卷毛", 2.0, 0.9)}
+# 猫的毛层和狗差别大，单独给初始值（来自“毛发影响基准”临时版，仍是判断值）。
+CAT_LOFT = {"short": (0.8, 0.65), "long": (1.4, 1.25)}
+# 颈部的毛比胸部薄一点，由牧羊犬颈和胸的毛长之比换算。
+NECK_FUR = 0.881
+# 当时的毛发状态对毛量的影响。
+FURS = {"normal": ("正常", 1.0), "winter": ("冬毛", 1.15), "summer": ("夏毛", 0.85), "clipped": ("刚修短", 0.3)}
 METHODS = {"photo": "照片", "scan": "3D 扫描"}
 CARD_CM = 8.56
+
+
+def loft_start(species: str, coat: str) -> tuple[float, float]:
+    return CAT_LOFT.get(coat, COATS[coat][1:]) if species == "cat" else COATS[coat][1:]

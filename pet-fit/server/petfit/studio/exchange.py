@@ -85,8 +85,7 @@ def import_csv(library: Library, data: bytes) -> dict[str, int]:
                     pet = found["id"]
                     count["updated"] += 1
                 else:
-                    if not {"species", "coat"} <= pet_values.keys():
-                        raise UserError("新的编号要填物种和毛型。")
+                    # 没填的物种和毛型，等有了照片自动判断。
                     pet = library.create_pet(pet_values, when)
                     count["pets"] += 1
                 record = db.one("SELECT id FROM records WHERE pet=? AND date=? ORDER BY created LIMIT 1", pet, when) if when else db.one("SELECT id FROM records WHERE pet=? ORDER BY date DESC, created DESC LIMIT 1", pet)

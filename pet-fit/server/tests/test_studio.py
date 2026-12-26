@@ -12,12 +12,14 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from petfit.config import Config
-from petfit.studio import calibrate, exchange, references
+from petfit.studio import calibrate, exchange, recognise, references, ruler, sizing
+from petfit.studio.breeds import breeds, find, volume
 from petfit.studio.app import create_app
-from petfit.studio.db import SCHEMA, Database
+from petfit.studio.db import SCHEMA, VERSION, Database
 from petfit.studio.jobs import Processor
 from petfit.studio.measure import Measurer, estimates
-from petfit.studio.names import COATS
+from petfit.studio.names import COATS, FURS
+from petfit.studio.outline import Outline, Outliner
 
 HEAD = {"x-petfit": "1"}
 POINTS = {"neckBase": (80, 20), "tailBase": (20, 20), "chestTop": (65, 20), "chestBottom": (65, 45), "neckTop": (85, 10), "neckBottom": (92, 24), "ground": (60, 75), "belly": (44, 40)}
@@ -40,6 +42,12 @@ class FakeProcessor(Processor):
 
     def segmenter(self, lane):
         return Segmenter()
+
+    def recogniser(self):
+        return None
+
+    def outliner(self):
+        return None
 
 
 def ask(self, **request):
@@ -172,7 +180,7 @@ def test_input_checks(client):
     pet = add(client)
     record = pet["records"][0]["id"]
     assert client.post("/api/pets", json={"code": "旺财"}).status_code == 400
-    assert client.post("/api/pets", json={"code": " "}).status_code == 400
+    assert client.patch(f"/api/pets/{pet['id']}", json={"code": " "}).status_code == 400
     assert client.post("/api/pets", json={"code": "b", "species": "bird"}).status_code == 400
     assert "合理范围" in client.patch(f"/api/records/{record}", json={"measurements": {"chest": [540]}}).json()["detail"]
     assert client.patch(f"/api/records/{record}", json={"date": "2026-02-30"}).status_code == 400
@@ -388,4 +396,212 @@ def test_first_version_database_is_upgraded(tmp_path):
     references.sync(db)
     references.sync(db)
     assert db.one("SELECT code FROM pets")["code"] == "旺财" and db.one("SELECT COUNT(*) n FROM refs")["n"] == len(references.read_catalogue())
+    # 旧档案是人填的，不能被自动判断改掉。
+    assert db.one("SELECT auto FROM pets")["auto"] == "[]" and db.one("PRAGMA user_version")["user_version"] == VERSION
     db.close()
+
+
+# 自动判断和选码 -------------------------------------------------------------
+def seen(*names):
+    """看起来正好像这些品种的照片。"""
+    table = [breed.name for breed in breeds()]
+    return np.mean([recognise.load_prompts()[table.index(name)] for name in names], axis=0)
+
+
+@pytest.fixture
+def watching(client, monkeypatch):
+    """识别模型看到什么由测试决定。"""
+    looks = {"next": seen("柴犬")}
+
+    class Eye:
+        def look(self, rgb, mask):
+            return looks["next"]
+    monkeypatch.setattr(FakeProcessor, "recogniser", lambda self: Eye())
+    return looks
+
+
+def test_new_pet_fills_itself_in(client, watching):
+    pet = client.post("/api/pets", json={}).json()
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d-01", pet["code"]) and pet["auto"] == ["species", "breed", "coat"]
+    assert client.post("/api/pets", json={}).json()["code"].endswith("-02")
+    watching["next"] = seen("布偶猫")
+    put(client, pet["records"][0]["id"], picture())
+    found = settle(client, pet["id"])
+    assert (found["species"], found["breed"], found["coat"], found["unsure"]) == ("cat", "布偶猫", "long", [])
+    assert "look" not in found["records"][0]["runs"][0]["result"]
+
+
+def test_people_have_the_last_word(client, watching):
+    pet = client.post("/api/pets", json={"code": "a"}).json()
+    record = pet["records"][0]["id"]
+    put(client, record, picture())
+    assert settle(client, pet["id"])["breed"] == "柴犬"
+    # 原样保存不算改过，改了的才固定下来。
+    client.patch(f"/api/pets/{pet['id']}", json={"species": "dog", "breed": "秋田犬", "coat": "double"})
+    watching["next"] = seen("金毛")
+    put(client, record, picture((10, 200, 60)))
+    after = settle(client, pet["id"])
+    assert after["breed"] == "秋田犬" and after["auto"] == ["species", "coat"]
+
+
+def test_changed_species_measures_earlier_photos_again(client, watching, monkeypatch):
+    asked = []
+    monkeypatch.setattr(Measurer, "ask", lambda self, **request: asked.append(request["species"]) or ask(self, **request))
+    pet = client.post("/api/pets", json={}).json()
+    put(client, pet["records"][0]["id"], picture())
+    settle(client, pet["id"])
+    watching["next"] = seen("暹罗猫") * 3
+    put(client, pet["records"][0]["id"], picture((10, 200, 60)))
+    found = settle(client, pet["id"])
+    assert found["species"] == "cat" and asked[0] == "dog" and set(asked[1:]) == {"cat"} and len(found["records"][0]["runs"]) == 2
+
+
+def test_unsure_is_left_to_people():
+    guess = recognise.judge([seen("哈士奇", "阿拉斯加")])
+    assert recognise.settle(guess) == {"species": "dog", "coat": "double"}
+    assert {name for name, _ in guess["breeds"][:2]} == {"哈士奇", "阿拉斯加"}
+    assert "species" not in recognise.settle(recognise.judge([seen("吉娃娃（短毛）", "暹罗猫")]))
+    assert recognise.unpack(recognise.pack(seen("柴犬"))) == pytest.approx(seen("柴犬"), abs=1e-3)
+
+
+def test_breed_names_are_found():
+    assert find("金毛寻回犬", "dog", "long").name == "金毛" and find("泰迪", "dog", "curly").name == "泰迪／玩具贵宾"
+    assert find("吉娃娃", "dog", "long").name == "吉娃娃（长毛）" and find("吉娃娃", "dog", "short").name == "吉娃娃（短毛）"
+    assert find("", "dog", "short") is None and volume("没听过的品种", "dog", "short") == 1
+    assert len({breed.name for breed in breeds()}) == len(breeds())
+
+
+def test_sizes_match_the_benchmark_workbook():
+    """37 只公开尺寸的真狗，期望值是“毛发影响基准”表格算出来的。"""
+    rules, table = json.loads(sizing.DEFAULT.read_text()), {breed.name: breed for breed in breeds()}
+    for name, neck, chest, back, harness, collar, clothes, _ in json.loads((Path(__file__).parent / "sizing_reference.json").read_text()):
+        breed = table[name]
+        first, second = sizing.recommend(rules, {"chest": (chest, 0), "neck": (neck, 0), "back": (back, 0)}, COATS[breed.coat][1] * breed.volume)
+        assert (first["size"], second["size"]) == (harness, clothes), name
+        assert {"合适": [], "偏紧": ["颈部偏紧"], "偏松": ["颈部偏松，注意防挣脱"]}[collar] == first["notes"], name
+
+
+def test_sizes_follow_tape_estimate_and_season(client):
+    pet = add(client, coat="long", breed="金毛")
+    record = pet["records"][0]["id"]
+    assert pet["records"][0]["sizes"] == []
+    put(client, record, picture())
+    settle(client, pet["id"])
+    guessed = client.patch(f"/api/records/{record}", json={"measurements": {"back": [60]}}).json()["records"][0]["sizes"]
+    # 只有照片时给范围，量了胸围就是确定的一码。
+    assert guessed[0]["range"]
+    taped = client.patch(f"/api/records/{record}", json={"measurements": {"chest": [70]}}).json()["records"][0]["sizes"]
+    assert taped[0]["size"] == "L" and taped[0]["range"] is None
+    assert client.get("/api/pets").json()[0]["sizes"] == taped
+    value = lambda fur: client.patch(f"/api/records/{record}", json={"fur": fur}).json()["records"][0]["estimates"]["best"]["chest"]["value"]
+    assert value("winter") < value("normal") < value("clipped")
+    assert client.patch(f"/api/records/{record}", json={"fur": "x"}).status_code == 400
+
+
+def test_chest_alone_is_enough(client):
+    pet = add(client, coat="short")
+    record = pet["records"][0]["id"]
+    put(client, record, picture())
+    settle(client, pet["id"])
+    found = client.patch(f"/api/records/{record}", json={"measurements": {"chest": [50]}}).json()["records"][0]["estimates"]
+    assert found["scale"] == {"photo": "chest"} and "chest" not in found["best"]
+    assert found["best"]["back"]["value"] == pytest.approx((50 + 2 * np.pi * 0.3) / RAW["chest"] * RAW["back"], abs=0.01)
+    # 用胸围换算出来的不能再拿去修正。
+    assert client.get("/api/calibration").json()["count"] == 0
+
+
+def test_own_size_chart(client):
+    chart = {"kind": "harness", "name": "旅行胸背", "rows": [{"size": "1", "chestLow": 30, "chestHigh": 50, "neckLow": "", "neckHigh": 40}, {"size": "2", "chestLow": 50, "chestHigh": 80, "neckLow": 30, "neckHigh": 60}]}
+    assert client.get("/api/charts").json()["own"] is False
+    assert client.put("/api/charts", json={"charts": [chart]}).json()["own"] is True
+    pet = add(client)
+    sizes = client.patch(f"/api/records/{pet['records'][0]['id']}", json={"measurements": {"chest": [55]}}).json()["records"][0]["sizes"]
+    assert [(s["product"], s["size"]) for s in sizes] == [("旅行胸背", "2")]
+    for bad in ([], [{**chart, "name": ""}], [{**chart, "rows": chart["rows"][::-1]}], [{**chart, "rows": [{"size": "1", "chestLow": "x", "chestHigh": 3}]}]):
+        assert client.put("/api/charts", json={"charts": bad}).status_code == 400
+    assert client.delete("/api/charts").json()["own"] is False
+
+
+def test_printed_ruler_gives_real_size(client, monkeypatch):
+    page = np.zeros((900, 1200, 3), np.uint8) + np.uint8(255)
+    page[300:500, 400:600] = ruler.cv2.aruco.generateImageMarker(ruler._words, ruler.ID, 200)[..., None]
+    assert ruler.find_ruler(page) == pytest.approx(200, rel=0.02)
+    assert ruler.find_ruler(np.full((400, 400, 3), 128, np.uint8)) is None
+    hidden = ruler.hide_ruler(np.where(page < 128, page, np.uint8(200)))
+    assert ruler.find_ruler(hidden) is None and hidden.min() == 200
+    # 斜着拍会让比例变错，不用。
+    assert ruler.find_ruler(np.ascontiguousarray(page[:, ::2])) is None
+    assert client.get("/api/ruler.pdf").content.startswith(b"%PDF")
+    runs = [{"state": "done", "kind": "side", "result": {"raw": RAW, "ruler": 20.0}}, {"state": "done", "kind": "scan", "result": {"raw": {"back": 2, "chest": 3}, "method": "landmarks"}}]
+    found = estimates(runs, {}, "dog", "short", calibrate.Fit.default())
+    assert found["scale"] == {"photo": "ruler", "scan": "photo"} and found["methods"]["back"]["photo"]["value"] == 30
+    assert found["methods"]["chest"]["scan"]["outer"] == 45
+
+
+def test_fit_updates_itself_when_there_is_enough_data(client):
+    def fill(numbers):
+        for i in numbers:
+            pet = add(client, f"狗{i}")
+            record = pet["records"][0]["id"]
+            media = put(client, record, picture((200, i * 9, 9))).json()["id"]
+            settle(client, pet["id"])
+            client.put(f"/api/media/{media}/points", json={"points": dots()})
+            client.patch(f"/api/records/{record}", json={"measurements": {"back": [30], "chest": [44]}})
+    fill(range(9))
+    assert client.get("/api/calibration").json()["active"] is None
+    fill([9])
+    state = client.get("/api/calibration").json()
+    assert state["active"] == 1 and state["auto"] is True
+    # 自己换过版本之后就不再自动换。
+    client.post("/api/calibration/0/activate")
+    fill([10, 11, 12, 13])
+    assert client.get("/api/calibration").json()["active"] is None
+    assert client.put("/api/calibration/automatic", json={"on": True}).json()["active"] == 2
+
+
+def test_joints_reach_the_measurer(make, monkeypatch):
+    seen = []
+
+    class Eyes:
+        def find(self, rgb):
+            return Outline(np.full(rgb.shape[:2], 255, np.uint8), np.ones((17, 3))) if rgb.max() > 40 else None
+
+    monkeypatch.setattr(FakeProcessor, "outliner", lambda self: Eyes())
+    monkeypatch.setattr(Measurer, "ask", lambda self, **request: seen.append(request) or ask(self, **request))
+    with make() as client:
+        pet = add(client)
+        put(client, pet["records"][0]["id"], picture())
+        settle(client, pet["id"])
+        assert len(seen[0]["masks"][0]["joints"]) == 17
+
+
+def outliner(traces, rough):
+    """只换掉模型，留下挑选的规则。traces 是整张和局部各自的结果。"""
+    class Rough:
+        def mask(self, rgb):
+            return rough
+
+    found = object.__new__(Outliner)
+    found._rough, asked = Rough(), []
+    found._trace = lambda rgb, box: asked.append(box) or traces[len(asked) - 1]
+    return found, asked
+
+
+def outline(sure, columns):
+    mask = np.zeros((100, 100), np.uint8)
+    mask[:, columns] = 255
+    return Outline(mask, np.full((17, 3), sure))
+
+
+def test_outliner_looks_closer_only_when_something_else_is_in_the_way():
+    rgb, pet = np.zeros((100, 100, 3), np.uint8), outline(0, slice(0, 40)).mask
+    person, close = outline(0.2, slice(50, 100)), outline(0.9, slice(0, 40))
+    found, asked = outliner([outline(0.9, slice(0, 40))], None)
+    assert found.find(rgb).sure == 0.9 and len(asked) == 1
+    found, asked = outliner([person, close], pet)
+    assert found.find(rgb) is close and asked[1][2] <= 60
+    portrait = outline(0.3, slice(0, 42))
+    found, asked = outliner([portrait], pet)
+    assert found.find(rgb) is portrait and len(asked) == 1
+    found, asked = outliner([person], None)
+    assert found.find(rgb) is None

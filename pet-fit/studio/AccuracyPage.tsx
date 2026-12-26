@@ -7,7 +7,7 @@ const when = (seconds: number) => new Date(seconds * 1000).toLocaleString("zh-CN
 
 export function AccuracyPage({ options }: { options: Options }) {
   const [data, setData] = useState<Calibration>(), [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
-  const run = async (path = "calibration", method = "GET") => { setBusy(true); try { setData(await call<Calibration>(path, method)); setMessage(""); } catch (error) { setMessage((error as Error).message); } finally { setBusy(false); } };
+  const run = async (path = "calibration", method = "GET", body?: unknown) => { setBusy(true); try { setData(await call<Calibration>(path, method, body)); setMessage(""); } catch (error) { setMessage((error as Error).message); } finally { setBusy(false); } };
   useEffect(() => { void run(); }, []);
   if (!data) return <p className={message ? "note" : ""}>{message || "正在计算…"}</p>;
   const label = (name: string) => options.dimensions.find(item => item.name === name)?.label ?? name, better = data.percent.plain !== null && data.percent.retrained !== null && data.percent.retrained < data.percent.plain;
@@ -26,6 +26,7 @@ export function AccuracyPage({ options }: { options: Options }) {
         <h3>更新修正</h3>
         <p>{!data.allowed ? `至少要 ${data.least} 只才能更新，现在有 ${data.pets} 只。` : !better ? "用现有数据修正后，误差没有变小，先不建议更新。" : data.enough ? "修正后误差更小，可以更新。" : `修正后误差更小，但只有 ${data.pets} 只，结果还不稳定。建议到 ${data.recommended} 只以上再正式使用。`}</p>
         <button className="primary" disabled={!data.allowed || busy} onClick={() => void run("calibration", "POST")}>用现有数据更新并启用</button>
+        <label className="check"><input type="checkbox" checked={data.auto} disabled={busy} onChange={event => void run("calibration/automatic", "PUT", { on: event.target.checked })} />自动更新：满 {data.recommended} 只后，每多 3 只就重新算，更准才启用</label>
         <p className="dim">更新后，所有档案的估算立刻换算，不用重新处理照片。随时可以换回旧版本。</p>
         <ul className="versions">{[{ id: 0, active: data.active === null, text: "初始经验值", info: "没有用过实测数据" }, ...data.versions.map(v => ({ id: v.id, active: v.active, text: `第 ${v.id} 版`, info: `${when(v.created)}，${v.pets} 只，误差 ${percent(v.percent.plain)} 降到 ${percent(v.percent.retrained)}` }))].reverse().map(item => <li key={item.id}><b>{item.text}</b><span>{item.info}</span>{item.active ? <em>使用中</em> : <button disabled={busy} onClick={() => void run(`calibration/${item.id}/activate`, "POST")}>换成这版</button>}</li>)}</ul>
       </section>

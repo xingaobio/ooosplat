@@ -6,19 +6,25 @@ import type { Species } from "../core/species";
 
 export type Method = "photo" | "scan";
 export interface Dimension { name: string; label: string; low: number; high: number; estimated: boolean; hint: string }
-export interface Options { dimensions: Dimension[]; species: Record<Species, string>; sexes: Record<string, string>; coats: Record<CoatType, string>; methods: Record<Method, string>; maxFileBytes: number; missing: Record<"side" | "scan", string[]>; data: string }
+export interface Options { dimensions: Dimension[]; species: Record<Species, string>; sexes: Record<string, string>; coats: Record<CoatType, string>; methods: Record<Method, string>; maxFileBytes: number; missing: Record<"side" | "scan", string[]>; data: string; furs: Record<string, string>; breeds: { name: string; species: Species; coat: CoatType }[]; recognises: boolean }
 export interface PetFields { code: string; species: Species; breed: string; sex: string; birth: string; coat: CoatType; notes: string }
-export interface PetSummary extends PetFields { id: string; updated: number; photos: number; videos: number; cover: string | null; taped: number; busy: boolean; waiting: boolean; failed: boolean; measured: boolean; unchecked: boolean }
+/** 自动判断的结果，后面的数是概率。 */
+export interface Guess { species: [Species, number]; coat: [CoatType, number]; breeds: [string, number][] }
+export type AutoField = "species" | "breed" | "coat";
+/** auto 是还没有人改过的字段；unsure 是其中没认准的。 */
+interface Known { guess: Guess | Record<string, never>; auto: AutoField[]; unsure?: AutoField[] }
+export interface SizeAdvice { kind: "harness" | "clothes"; product: string; size: string | null; range: [string | null, string | null] | null; notes: string[] }
+export interface PetSummary extends PetFields, Known { sizes: SizeAdvice[]; id: string; updated: number; photos: number; videos: number; cover: string | null; taped: number; busy: boolean; waiting: boolean; failed: boolean; measured: boolean; unchecked: boolean }
 export type Marks = Record<string, Point>;
 export interface RunResult { width?: number; height?: number; note?: string; auto?: Landmarks; raw?: Raw; checked?: boolean; model?: string; rotation?: [number, number, number, number]; coverage?: number }
 export interface Run { id: string; media: string | null; kind: "side" | "scan"; state: "queued" | "running" | "done" | "failed"; stage: string; progress: number; error: string; result: RunResult }
 export interface Media { id: string; kind: "photo" | "video"; name: string; bytes: number; points: { points: Marks } | null }
 export interface Estimate { method: Method; outer: number; value: number; sigma: number }
-export interface PetRecord { id: string; date: string; weight: number | null; notes: string; include: boolean; measurements: Record<string, number[]>; media: Media[]; runs: Run[]; warnings: string[]; estimates: { methods: Record<string, Partial<Record<Method, Estimate>>>; best: Record<string, Estimate>; scale: Partial<Record<Method, string>>; checked: boolean } }
-export interface Pet extends PetFields { id: string; records: PetRecord[] }
+export interface PetRecord { id: string; date: string; weight: number | null; notes: string; fur: string; sizes: SizeAdvice[]; include: boolean; measurements: Record<string, number[]>; media: Media[]; runs: Run[]; warnings: string[]; estimates: { methods: Record<string, Partial<Record<Method, Estimate>>>; best: Record<string, Estimate>; scale: Partial<Record<Method, "back" | "height" | "chest" | "card" | "ruler" | "photo">>; checked: boolean } }
+export interface Pet extends PetFields, Known { id: string; ownCharts: boolean; records: PetRecord[] }
 interface Errors { mae: number; bias: number }
 export interface Calibration {
-  pets: number; count: number; enough: boolean; allowed: boolean; least: number; recommended: number; newPets: number; active: number | null;
+  pets: number; count: number; enough: boolean; allowed: boolean; least: number; recommended: number; newPets: number; active: number | null; auto: boolean;
   percent: Record<"plain" | "retrained" | "fresh", number | null>;
   table: { species: Species; method: Method; name: string; pets: number; count: number; plain: Errors; retrained: Errors; fresh: Errors | null }[];
   samples: { pet: string; code: string; species: Species; method: Method; name: string; tape: number; plain: number; retrained: number }[];
@@ -62,6 +68,7 @@ export function upload(record: string, file: File, onBytes: (loaded: number) => 
   });
 }
 
+const VIDEO = /\.(mp4|mov|m4v|webm)$/i;
 export const ACCEPT = ".jpg,.jpeg,.png,.webp,.heic,.heif,.mp4,.mov,.m4v,.webm";
 export const accepted = (name: string) => ACCEPT.split(",").some(end => name.toLowerCase().endsWith(end));
 
@@ -79,6 +86,8 @@ export async function uploadAll(record: string, files: File[], onChange: (sendin
     } catch (error) { problems.push(`${file.name}：${(error as Error).message}`); }
     sent += file.size;
   }
+  // 照片够多时顺便做 3D 重建。不够或已经在做，服务会拒绝，不用管。
+  if (files.some(file => !VIDEO.test(file.name))) await call(`records/${record}/reconstruct?once=1`, "POST").catch(() => undefined);
   return problems;
 }
 

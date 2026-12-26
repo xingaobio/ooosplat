@@ -3,7 +3,7 @@ import { Body, CHEST_Q, ellipsePerimeter, NECK_Q, type BodyParams } from "./body
 import { shapeFromPhoto } from "./look";
 import type { Point } from "./photo";
 import { scanGirth } from "./scan";
-import { bounds, guessLandmarks, type BodyPoint, type Landmarks, type Mask } from "./silhouette";
+import { bounds, guessLandmarks, type BodyPoint, type Joints, type Landmarks, type Mask } from "./silhouette";
 import { TEMPLATES, type Species } from "./species";
 
 /**
@@ -137,21 +137,27 @@ function chestBox(points: ArrayLike<number>, body: Body): [number, number] {
 
 export interface SideResult { landmarks: Landmarks; raw: Raw; /** 正侧面，而且各部位比例说得通 */ trusted: boolean }
 
+type Limits = { depth: [number, number]; height: [number, number]; neck: [number, number]; tilt: number };
 // 站立猫狗的常见比例，放得比较宽。扭头、弯背、趴着或抠到旁边的人时，标点会落在这些范围之外。
-const NORMAL: Record<Species, { depth: [number, number]; height: [number, number] }> = {
-  dog: { depth: [0.3, 0.65], height: [0.5, 1.35] },
-  cat: { depth: [0.25, 0.52], height: [0.5, 1.1] },
+const NORMAL: Record<Species, Limits> = {
+  dog: { depth: [0.3, 0.65], height: [0.5, 1.35], neck: [0.4, 0.95], tilt: 0.25 },
+  cat: { depth: [0.25, 0.52], height: [0.5, 1.1], neck: [0.4, 0.95], tilt: 0.25 },
+};
+// 有关节点时已经确认是站着的，只拦明显不对的，免得漏掉腿长或身子短的品种。
+const WIDE: Record<Species, Limits> = {
+  dog: { depth: [0.28, 0.75], height: [0.4, 1.6], neck: [0.35, 1], tilt: 0.35 },
+  cat: { depth: [0.25, 0.65], height: [0.4, 1.4], neck: [0.35, 1], tilt: 0.35 },
 };
 
-export function plausible({ points }: Landmarks, raw: Raw, species: Species): boolean {
-  const within = (value: number, [low, high]: readonly [number, number]) => value >= low && value <= high, { depth, height } = NORMAL[species];
-  return Math.abs(points.neckBase.y - points.tailBase.y) < raw.back! * 0.25 && within(raw.depth! / raw.back!, depth)
-    && within(raw.height! / raw.back!, height) && within(gap(points.neckTop, points.neckBottom) / raw.depth!, [0.4, 0.95]);
+export function plausible({ points }: Landmarks, raw: Raw, species: Species, limits = NORMAL): boolean {
+  const within = (value: number, [low, high]: readonly [number, number]) => value >= low && value <= high, { depth, height, neck, tilt } = limits[species];
+  return Math.abs(points.neckBase.y - points.tailBase.y) < raw.back! * tilt && within(raw.depth! / raw.back!, depth)
+    && within(raw.height! / raw.back!, height) && within(gap(points.neckTop, points.neckBottom) / raw.depth!, neck);
 }
 
-export function analyseSide(mask: Mask, species: Species): SideResult | undefined {
-  const landmarks = guessLandmarks(mask);
+export function analyseSide(mask: Mask, species: Species, joints?: Joints): SideResult | undefined {
+  const landmarks = guessLandmarks(mask, joints);
   if (!landmarks) return undefined;
   const raw = measureSide(landmarks.points, landmarks.ground, landmarks.belly, TEMPLATES[species]);
-  return { landmarks, raw, trusted: landmarks.sideOn && plausible(landmarks, raw, species) };
+  return { landmarks, raw, trusted: landmarks.sideOn && plausible(landmarks, raw, species, joints ? WIDE : NORMAL) };
 }

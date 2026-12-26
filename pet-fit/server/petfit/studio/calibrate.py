@@ -1,6 +1,6 @@
 """用实测数据修正估算。
 
-模型：软尺值 = k × 外轮廓 − 放大倍数 × 毛的蓬松厚度
+模型：软尺值 = k × 外轮廓 − 放大倍数 × 毛量 × 毛的蓬松厚度
 k 按“物种 + 方法 + 部位”各一个，初始为 1；毛厚按“物种 + 毛型”各一个，初始为经验值。
 它是带先验的线性回归：数据少时结果贴近初始值，数据多了才逐渐由数据决定，所以几只狗也不会算出离谱的结果。
 
@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from .names import COATS, DIMENSIONS
+from .names import DIMENSIONS, NECK_FUR, loft_start
 
 # 没有实测数据时，k 的一个标准差，以及单次估算的相对误差。初始经验值。
 K_SIGMA = {"photo": 0.10, "scan": 0.05}
@@ -38,6 +38,8 @@ class Sample:
     name: str
     outer: float
     tape: float
+    # 这个品种、这个季节的毛量，1 是这种毛型的标准毛量。
+    volume: float = 1.0
 
 
 def key(*parts: str) -> str:
@@ -64,11 +66,11 @@ class Fit:
         n = len(data["keys"])
         return Fit(data["keys"], np.array(data["mean"], float), np.array(data["cov"], float).reshape(n, n), data["noise"])
 
-    def predict(self, species: str, method: str, name: str, coat: str, outer: float) -> tuple[float, float]:
+    def predict(self, species: str, method: str, name: str, coat: str, outer: float, volume: float = 1.0) -> tuple[float, float]:
         """返回厘米数和一个标准差。"""
         value, variance = 0.0, (self.noise[method] * outer) ** 2
         row = np.zeros(len(self.keys))
-        for part, factor in design(species, method, name, coat, outer):
+        for part, factor in design(species, method, name, coat, outer, volume):
             if part in self.keys:
                 row[self.keys.index(part)] = factor
             else:
@@ -79,19 +81,21 @@ class Fit:
         variance += float(row @ self.cov @ row)
         return max(0.0, value), math.sqrt(max(0.0, variance))
 
+    def loft(self, species: str, coat: str) -> float:
+        """胸部标准毛量的蓬松厚度。"""
+        part = key("loft", species, coat)
+        return max(0.0, float(self.mean[self.keys.index(part)])) if part in self.keys else prior(part)[0]
+
 
 def prior(part: str) -> tuple[float, float]:
-    kind, _, *rest = part.split("/")
-    if kind == "k":
-        return 1.0, K_SIGMA[rest[0]]
-    _, thickness, sigma = COATS[rest[0]]
-    return thickness, sigma
+    kind, species, *rest = part.split("/")
+    return (1.0, K_SIGMA[rest[0]]) if kind == "k" else loft_start(species, rest[0])
 
 
-def design(species: str, method: str, name: str, coat: str, outer: float) -> list[tuple[str, float]]:
+def design(species: str, method: str, name: str, coat: str, outer: float, volume: float = 1.0) -> list[tuple[str, float]]:
     out = [(key("k", species, method, name), outer)]
     if DIMENSIONS[name].loft:
-        out.append((key("loft", species, coat), -DIMENSIONS[name].loft))
+        out.append((key("loft", species, coat), -DIMENSIONS[name].loft * volume * (NECK_FUR if name == "neck" else 1)))
     return out
 
 
@@ -100,7 +104,7 @@ class System:
 
     def __init__(self, samples: list[Sample], noise: dict[str, float]):
         self.samples, self.noise = samples, noise
-        rows = [design(s.species, s.method, s.name, s.coat, s.outer) for s in samples]
+        rows = [design(s.species, s.method, s.name, s.coat, s.outer, s.volume) for s in samples]
         self.keys = sorted({part for row in rows for part, _ in row})
         place, n = {part: i for i, part in enumerate(self.keys)}, len(self.keys)
         self.x = np.zeros((len(samples), n))
@@ -155,9 +159,9 @@ def summary(pairs: list[tuple[float, float]]) -> dict[str, float] | None:
 def evaluate(samples: list[Sample], current: Fit, used: set[str]) -> dict[str, Any]:
     """并排比较：不修正；重新修正（留一只检验）；以及启用中的版本在它没见过的猫狗上的表现。"""
     default = Fit.default()
-    plain = [default.predict(s.species, s.method, s.name, s.coat, s.outer)[0] for s in samples]
+    plain = [default.predict(s.species, s.method, s.name, s.coat, s.outer, s.volume)[0] for s in samples]
     after = System(samples, NOISE).held_out() if samples else []
-    fresh = {i: current.predict(s.species, s.method, s.name, s.coat, s.outer)[0] for i, s in enumerate(samples) if s.pet not in used}
+    fresh = {i: current.predict(s.species, s.method, s.name, s.coat, s.outer, s.volume)[0] for i, s in enumerate(samples) if s.pet not in used}
     groups: dict[tuple, list[int]] = defaultdict(list)
     for i, s in enumerate(samples):
         groups[s.species, s.method, s.name].append(i)

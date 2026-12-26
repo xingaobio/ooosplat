@@ -17,11 +17,19 @@ from ..pipeline import Cancelled, Pipeline, UserError, read_rgb
 from ..segment import PetSegmenter
 from .db import Database
 from .files import Files, check_video, grab, open_photo, save_photo
+from .library import Library
 from .measure import Measurer
+from .outline import CUTTER, POSER, Outliner
+from .recognise import MODEL, Recogniser, pack
+from .ruler import find_ruler, hide_ruler
 
 log = logging.getLogger("petfit.studio")
 SIDE_FRAMES = 40
 SET_PHOTOS = 20
+# 视频里用几张画面判断品种。
+LOOKS = 5
+# 视频里挑出几张最像正侧面的画面细看。
+CLOSE = 4
 
 
 class StudioPipeline(Pipeline):
@@ -95,6 +103,9 @@ class Processor:
         self.config, self.db, self.files, self.measurer = config, db, files, measurer
         self.side = Lane("side", db, lambda: not self.missing("side"), self.do_side)
         self.scan = Lane("scan", db, lambda: not self.missing("scan"), self.do_scan)
+        self.library = Library(db)
+        self._recogniser: Recogniser | None = None
+        self._outliner: Outliner | None = None
         self._segmenters: dict[str, PetSegmenter] = {}
 
     def missing(self, kind: str) -> list[str]:
@@ -120,6 +131,18 @@ class Processor:
         if lane not in self._segmenters:
             self._segmenters[lane] = PetSegmenter(self.config.model)
         return self._segmenters[lane]
+
+    def recogniser(self) -> Recogniser | None:
+        """没有下载识别模型时，物种和品种由用户选，其他照常。"""
+        if self._recogniser is None and MODEL.exists():
+            self._recogniser = Recogniser()
+        return self._recogniser
+
+    def outliner(self) -> Outliner | None:
+        """没有下载抠图和关节点模型时，用只看轮廓的老办法。"""
+        if self._outliner is None and CUTTER.exists() and POSER.exists():
+            self._outliner = Outliner(self.segmenter("side"))
+        return self._outliner
 
     # 排队 -----------------------------------------------------------------
     def add_media(self, media: dict) -> None:
@@ -168,50 +191,60 @@ class Processor:
         media = self.db.one("SELECT * FROM media WHERE id=?", run["media"])
         if cancel.is_set() or not media:
             raise Cancelled
-        species, folder, work = self.species(run["record"]), self.files.derived(media["id"]), self.files.temporary(run["id"])
+        folder, work = self.files.derived(media["id"]), self.files.temporary(run["id"])
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir()
         try:
             if media["kind"] == "photo":
-                result = self.one_side([folder / "image.jpg"], species, work, folder, cancel)
+                result = self.one_side([folder / "image.jpg"], media, work, folder, cancel)
             elif media["points"]:
                 # 人工标过的画面不再更换，否则标点就对不上了。
-                result = self.one_side([folder / "image.jpg"], species, work, folder, cancel)
+                result = self.one_side([folder / "image.jpg"], media, work, folder, cancel)
             else:
                 self.db.report(run["id"], "frames", 0.05)
                 video = self.files.original(media)
                 shots = grab(video, work / "frames", check_video(video), SIDE_FRAMES, 1280)
-                result = self.one_side(shots, species, work, folder, cancel, lambda share: self.db.report(run["id"], "cutout", 0.1 + 0.8 * share))
+                result = self.one_side(shots, media, work, folder, cancel, lambda share: self.db.report(run["id"], "cutout", 0.1 + 0.8 * share))
             if media["points"]:
-                result.update(self.from_points(json.loads(media["points"]), species))
+                result.update(self.from_points(json.loads(media["points"]), self.species(run["record"])))
             return result
         finally:
             shutil.rmtree(work, ignore_errors=True)
             if not self.db.one("SELECT id FROM media WHERE id=?", media["id"]):
                 shutil.rmtree(folder, ignore_errors=True)
 
-    def one_side(self, shots: list[Path], species: str, work: Path, folder: Path, cancel: threading.Event, report: Callable[[float], None] = lambda _: None) -> dict[str, Any]:
-        """在几张画面里找最正的侧面，抠图、标点、量比例。"""
-        masks, segmenter = {}, self.segmenter("side")
-        for i, shot in enumerate(shots):
+    def one_side(self, shots: list[Path], media: dict, work: Path, folder: Path, cancel: threading.Event, report: Callable[[float], None] = lambda _: None) -> dict[str, Any]:
+        """抠图，判断是什么猫狗，再找最正的侧面标点、量比例。"""
+        masks, joints, segmenter, outliner = {}, {}, self.segmenter("side"), self.outliner()
+        picked = outliner.rank([read_rgb(shot) for shot in shots])[:CLOSE] if outliner and len(shots) > CLOSE else range(len(shots))
+        for done, i in enumerate(picked):
             if cancel.is_set():
                 raise Cancelled
-            mask = segmenter.mask(read_rgb(shot))
+            if outliner:
+                outline = outliner.find(hide_ruler(read_rgb(shots[i])))
+                mask = outline.mask if outline else None
+                joints[i] = outline.joints.tolist() if outline else None
+            else:
+                mask = segmenter.mask(read_rgb(shots[i]))
             if mask is not None:
                 (work / f"{i}.mask").write_bytes((mask > 0).astype(np.uint8).tobytes())
                 masks[i] = mask
-            report((i + 1) / len(shots))
-        found = self.measurer.ask(kind="side", species=species, masks=[{"path": str(work / f"{i}.mask"), "width": m.shape[1], "height": m.shape[0]} for i, m in masks.items()]) if masks else []
-        # 正侧面时身体看起来最长。最长的一张可能是误判，画面多时取第二长。
+            report((done + 1) / len(picked))
+        look = self.identify(shots, masks, media)
+        species = self.species(media["record"])
+        found = self.measurer.ask(kind="side", species=species, masks=[{"path": str(work / f"{i}.mask"), "width": m.shape[1], "height": m.shape[0], **({"joints": joints[i]} if joints else {})} for i, m in masks.items()]) if masks else []
+        # 正侧面时身体看起来最长。只看轮廓时最长的一张可能是误判，画面多时取第二长。
         ranked = sorted(((a["trusted"], a["raw"]["back"] / a["raw"]["height"], i, a) for i, a in zip(masks, found) if a), key=lambda r: r[:2], reverse=True)
-        chosen = ranked[1] if len(ranked) > 3 and ranked[1][0] else ranked[0] if ranked else None
+        chosen = ranked[1] if not joints and len(ranked) > 3 and ranked[1][0] else ranked[0] if ranked else None
         index = chosen[2] if chosen else next(iter(masks), 0)
         if len(shots) > 1:
             save_photo(open_photo(shots[index]), folder)
         if index in masks:
             Image.fromarray(masks[index]).save(folder / "mask.png")
         with Image.open(folder / "image.jpg") as image:
-            size = {"width": image.width, "height": image.height}
+            size: dict[str, Any] = {"width": image.width, "height": image.height, **look}
+        if ruler := find_ruler(read_rgb(folder / "image.jpg")):
+            size["ruler"] = ruler
         if not chosen:
             return {**size, "note": "没有找到站立的正侧面，已存档。需要时可以手动标点。" if masks else "没有认出猫或狗，已存档。需要时可以手动标点。"}
         answer = chosen[3]
@@ -220,6 +253,26 @@ class Processor:
         # 不可信的只留作手动调整的起点，不给尺寸。
         note = "自动标点的比例不太对，请检查标点。常见原因是扭头、没站直，或者把旁边的人也抠进来了。" if answer["landmarks"]["sideOn"] else "看起来是斜着拍的，尺寸会不准。请换一张正侧面照片。"
         return {**size, "auto": answer["landmarks"], "note": note}
+
+    def identify(self, shots: list[Path], masks: dict[int, np.ndarray], media: dict) -> dict[str, str]:
+        """判断物种、品种和毛型。物种变了，这一只之前的素材要按新的体型重新量。"""
+        recogniser = self.recogniser()
+        if not recogniser:
+            return {}
+        if not masks:
+            # 抠图没认出来时看整张。画面里可能没有猫狗，所以已有别的照片可看时就不用它。
+            if self.db.one("SELECT runs.id FROM runs JOIN records ON records.id=runs.record WHERE records.pet=(SELECT pet FROM records WHERE id=?) AND json_extract(runs.result,'$.look') IS NOT NULL", media["record"]):
+                return {}
+            whole = read_rgb(shots[len(shots) // 2])
+            shots, masks = [shots[len(shots) // 2]], {0: np.ones(whole.shape[:2], np.uint8)}
+        # 宠物占得越大，看得越清楚。
+        chosen = sorted(masks, key=lambda i: -np.count_nonzero(masks[i]))[:LOOKS]
+        look = np.mean([recogniser.look(read_rgb(shots[i]), masks[i]) for i in chosen], axis=0)
+        pet = self.db.one("SELECT pet FROM records WHERE id=?", media["record"])
+        if pet and self.library.identify(pet["pet"], media["id"], look):
+            for other in self.db.all("SELECT media.* FROM media JOIN records ON records.id=media.record WHERE pet=? AND media.id<>?", pet["pet"], media["id"]):
+                self.redo(other)
+        return {"look": pack(look)}
 
     def from_points(self, marked: dict, species: str) -> dict[str, Any]:
         """人工检查过的标点 → 比例。"""

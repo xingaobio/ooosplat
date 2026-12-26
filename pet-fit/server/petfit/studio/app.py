@@ -18,13 +18,15 @@ from starlette.background import BackgroundTask
 
 from ..config import Config
 from ..pipeline import UserError
-from . import exchange, references
+from . import exchange, references, sizing
+from .breeds import breeds
 from .db import Database, new_id
 from .files import PHOTOS, VIDEOS, Files, check_video, grab, open_photo, save_photo, save_thumb
-from .jobs import Processor
+from .jobs import SET_PHOTOS, Processor
 from .library import Library, clean_measurements, clean_record
 from .measure import Measurer
-from .names import COATS, DIMENSIONS, METHODS, SEXES, SPECIES
+from .ruler import sheet as ruler_sheet
+from .names import COATS, DIMENSIONS, FURS, METHODS, SEXES, SPECIES
 
 LOCAL = {"127.0.0.1", "::1"}
 LOCAL_NAMES = {"127.0.0.1", "localhost", "[::1]"}
@@ -110,6 +112,7 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
         return {
             "dimensions": [{"name": name, "label": d.label, "low": d.low, "high": d.high, "estimated": d.estimated, "hint": d.hint} for name, d in DIMENSIONS.items()],
             "species": SPECIES, "sexes": SEXES, "coats": {name: coat[0] for name, coat in COATS.items()}, "methods": METHODS,
+            "furs": {name: fur[0] for name, fur in FURS.items()}, "breeds": [{"name": b.name, "species": b.species, "coat": b.coat} for b in breeds()], "recognises": processor.recogniser() is not None,
             "maxFileBytes": config.max_file_bytes, "missing": {"side": processor.missing("side"), "scan": processor.missing("scan")}, "data": str(config.data),
         }
 
@@ -157,6 +160,7 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
             db.change("records", id, **fields)
             db.set_measurements(id, sizes)
             touch(id)
+        library.refresh_fit()
         return library.pet(record["pet"])
 
     @app.delete("/api/records/{id}", dependencies=guard)
@@ -265,7 +269,8 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
         with db.transaction():
             db.change("media", id, points=json.dumps(marked))
             db.change("runs", run["id"], state="done", error="", result=json.dumps(result, ensure_ascii=False))
-        return result
+        library.refresh_fit()
+        return {k: v for k, v in result.items() if k != "look"}
 
     @app.delete("/api/media/{id}/points", dependencies=guard, status_code=204)
     def unmark(id: str) -> None:
@@ -278,8 +283,11 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
         processor.redo(find("media", id))
 
     @app.post("/api/records/{id}/reconstruct", dependencies=guard, status_code=204)
-    def reconstruct(id: str) -> None:
+    def reconstruct(id: str, once: bool = False) -> None:
         find("records", id)
+        # once 是上传后顺便试一次：照片不够或已经做过就算了，不当成错误。
+        if once and (len(processor.photos(id)) < SET_PHOTOS or db.one("SELECT id FROM runs WHERE record=? AND kind='scan'", id)):
+            return
         processor.add_photo_set(id)
 
     # 参考数据 -------------------------------------------------------------
@@ -321,7 +329,34 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
     @app.post("/api/calibration/{version}/activate", dependencies=guard)
     def activate(version: int) -> dict:
         library.activate(version)
+        # 自己选了版本，就不要再被自动换掉。
+        library.set_automatic(False)
         return library.calibration()
+
+    @app.put("/api/calibration/automatic", dependencies=guard)
+    def automatic(on: bool = Body(embed=True)) -> dict:
+        library.set_automatic(on)
+        library.refresh_fit()
+        return library.calibration()
+
+    # 尺码 -----------------------------------------------------------------
+    @app.get("/api/charts", dependencies=guard)
+    def charts() -> dict:
+        return sizing.charts(db)
+
+    @app.put("/api/charts", dependencies=guard)
+    def save_charts(charts: list = Body(embed=True)) -> dict:
+        sizing.save(db, charts)
+        return sizing.charts(db)
+
+    @app.delete("/api/charts", dependencies=guard)
+    def reset_charts() -> dict:
+        sizing.reset(db)
+        return sizing.charts(db)
+
+    @app.get("/api/ruler.pdf", dependencies=guard)
+    def ruler() -> Response:
+        return Response(ruler_sheet(), media_type="application/pdf", headers={"content-disposition": 'inline; filename="ruler.pdf"'})
 
     def sheet(rows: str, name: str) -> Response:
         return Response(rows, media_type="text/csv; charset=utf-8", headers={"content-disposition": f'attachment; filename="{name}"'})
