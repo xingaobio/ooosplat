@@ -6,6 +6,7 @@ import io
 import json
 import re
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -57,8 +58,9 @@ def read(data: bytes) -> list[dict[str, str]]:
     return [{(name or "").strip(): (value or "").strip() if isinstance(value, str) else "" for name, value in row.items()} for row in rows]
 
 
-def import_csv(library: Library, data: bytes) -> dict[str, int]:
-    """整份成功或整份不导入。编号相同的更新档案，同一天的更新那条记录，空格子不改动已有内容。"""
+def import_csv(library: Library, data: bytes, measure_again: Callable[[str], None]) -> dict[str, int]:
+    """整份成功或整份不导入。编号相同的更新档案，同一天的更新那条记录，空格子不改动已有内容。物种变了的重新量。"""
+    changed: set[str] = set()
     db, problems, count = library.db, [], {"pets": 0, "records": 0, "updated": 0}
     with db.transaction():
         for line, row in enumerate(read(data), start=2):
@@ -79,10 +81,12 @@ def import_csv(library: Library, data: bytes) -> dict[str, int]:
                 when = day(row["日期"], "日期") if row.get("日期") else None
                 sizes = clean_measurements({SIZES[label]: re.split(r"[\s,，、/;；]+", row[label]) for label in SIZES if row.get(label)})
                 extra = clean_record({RECORD[label]: row[label].removeprefix("'") for label in RECORD if row.get(label) and label != "日期"})
-                found = db.one("SELECT id FROM pets WHERE code=?", pet_values["code"])
+                found = db.one("SELECT id, species FROM pets WHERE code=?", pet_values["code"])
                 if found:
                     library.change_pet(found["id"], pet_values)
                     pet = found["id"]
+                    if pet_values.get("species", found["species"]) != found["species"]:
+                        changed.add(pet)
                     count["updated"] += 1
                 else:
                     # 没填的物种和毛型，等有了照片自动判断。
@@ -97,6 +101,8 @@ def import_csv(library: Library, data: bytes) -> dict[str, int]:
                 problems.append(f"第 {line} 行：{error}")
         if problems:
             raise UserError("没有导入。" + " ".join(problems[:8]) + (f" 还有 {len(problems) - 8} 处问题。" if len(problems) > 8 else ""))
+    for pet in changed:
+        measure_again(pet)
     return count
 
 

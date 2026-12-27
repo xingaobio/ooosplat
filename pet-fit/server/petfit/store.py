@@ -68,5 +68,12 @@ class Store:
     def delete(self, job: str) -> None:
         self._run("DELETE FROM jobs WHERE id=?", (job,))
 
+    def touch(self, job: str) -> None:
+        self._run("UPDATE jobs SET updated=? WHERE id=?", (time.time(), job))
+
+    def abandoned(self, before: float) -> list[str]:
+        """删掉很久没有再传文件的任务，返回它们的编号。"""
+        return [row["id"] for row in self._run("DELETE FROM jobs WHERE state='uploading' AND updated < ? RETURNING id", (before,))]
+
     def expired(self, before: float) -> list[str]:
         return [row["id"] for row in self._run("SELECT id FROM jobs WHERE updated < ? AND state NOT IN ('queued','running')", (before,))]

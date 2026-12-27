@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from .store import ACTIVE, Store
 from .worker import Worker
 
 LOCAL = {"127.0.0.1", "::1"}
+# 一小时没有收到新内容，就当作用户已经离开。
+UPLOAD_IDLE = 3600
 
 
 def create_app(config: Config | None = None, worker_type: type[Worker] = Worker) -> FastAPI:
@@ -56,6 +59,8 @@ def create_app(config: Config | None = None, worker_type: type[Worker] = Worker)
     def create() -> dict:
         if config.missing():
             raise HTTPException(503, "重建服务还没有装好：缺少" + "、".join(config.missing()))
+        for job in store.abandoned(time.time() - UPLOAD_IDLE):
+            worker.remove(job)
         if store.count(*ACTIVE) >= config.max_waiting:
             raise HTTPException(429, "排队的人太多了，请稍后再试")
         job = store.create()
@@ -73,7 +78,8 @@ def create_app(config: Config | None = None, worker_type: type[Worker] = Worker)
             raise HTTPException(413, f"一次最多 {config.max_files} 个文件")
         # 文件名由服务决定，不使用用户给的名字。
         folder = worker.folder(job) / "uploads"
-        part, size = folder.parent / f"{index:04d}.part", 0
+        part, size, told = folder.parent / f"{index:04d}.part", 0, time.time()
+        store.touch(job)
         try:
             with part.open("wb") as file:
                 async for chunk in request.stream():
@@ -81,6 +87,9 @@ def create_app(config: Config | None = None, worker_type: type[Worker] = Worker)
                     if size > config.max_file_bytes:
                         raise HTTPException(413, f"单个文件不能超过 {config.max_file_bytes // 1024 // 1024} MB")
                     file.write(chunk)
+                    if time.time() - told > 60:
+                        told = time.time()
+                        store.touch(job)
             if not size:
                 raise HTTPException(400, "文件是空的")
             for old in folder.glob(f"{index:04d}.*"):
