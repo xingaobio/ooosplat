@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from petfit.config import Config
-from petfit.studio import calibrate, exchange, recognise, references, ruler, sizing
+from petfit.studio import calibrate, exchange, recognise, references, ruler, sizing, weight
 from petfit.studio.breeds import breeds, find, volume
 from petfit.studio.app import create_app
 from petfit.studio.db import SCHEMA, VERSION, Database
@@ -509,6 +509,54 @@ def test_chest_alone_is_enough(client):
     assert found["best"]["back"]["value"] == pytest.approx((50 + 2 * np.pi * 0.3) / RAW["chest"] * RAW["back"], abs=0.01)
     # 用胸围换算出来的不能再拿去修正。
     assert client.get("/api/calibration").json()["count"] == 0
+
+
+def test_weight_formula_comes_from_the_public_data():
+    rows = weight.samples()
+    assert len(rows) == 742
+    scale, power = weight.fit(rows)
+    assert scale == pytest.approx(weight.SCALE, abs=0.05) and power == pytest.approx(weight.POWER, abs=0.002)
+    # 每次留出一个品种，用其他品种去估它。
+    errors = []
+    for breed in {row[1] for row in rows}:
+        scale, power = weight.fit([row for row in rows if row[1] != breed])
+        errors += [np.log(chest / (scale * heavy ** power)) for _, name, heavy, chest in rows if name == breed]
+    assert np.sqrt(np.mean(np.square(errors))) < weight.SIGMA
+    # 没有参与计算的 77 只吉尔吉斯猎犬，平均 20.94 公斤，胸围 69.3 厘米。
+    assert weight.chest("dog", 20.94)[0] == pytest.approx(69.3, rel=0.03)
+
+
+def test_weight_is_only_trusted_where_it_was_checked():
+    sure = lambda *given: round(weight.chest(*given)[1] / weight.chest(*given)[0], 3)
+    assert sure("dog", 10) == sure("dog", 10, "2025-01-01", "2026-01-01") == weight.SIGMA
+    assert sure("dog", 60) == sure("dog", 10, "2025-09-01", "2026-01-01") == weight.UNSURE
+    assert weight.chest("cat", 4) is None and weight.chest("dog", None) is None
+
+
+def test_weight_picks_a_size_and_gives_the_photo_a_scale(client):
+    pet = add(client, coat="short")
+    record = pet["records"][0]["id"]
+    change = lambda **values: client.patch(f"/api/records/{record}", json=values).json()["records"][0]
+    chest = weight.chest("dog", 10)[0]
+    # 没有照片也能选码。
+    found = change(weight=10)
+    assert found["estimates"]["best"]["chest"] == {"method": "weight", "outer": None, "value": round(chest, 2), "sigma": round(chest * weight.SIGMA, 2)}
+    assert found["sizes"] and client.get("/api/pets").json()[0]["sizes"] == found["sizes"]
+    put(client, record, picture())
+    found = settle(client, pet["id"])["records"][0]["estimates"]
+    assert found["scale"] == {"photo": "weight"} and set(found["methods"]["chest"]) == {"weight"}
+    assert found["best"]["back"]["value"] == pytest.approx((chest + 2 * np.pi * 0.3) / RAW["chest"] * RAW["back"], abs=0.01)
+    # 有了更可靠的长度就不靠体重定大小，软尺胸围也总是优先。
+    found = change(measurements={"back": [30]})
+    assert found["estimates"]["scale"] == {"photo": "back"} and set(found["estimates"]["methods"]["chest"]) == {"photo", "weight"}
+    assert any("按体重算" in text for text in found["warnings"])
+    found = change(measurements={"back": [], "chest": [50]})
+    assert found["estimates"]["scale"] == {"photo": "chest"} and found["sizes"][0]["range"] is None and not found["warnings"]
+    assert any("体重是否填错" in text for text in change(weight=30)["warnings"])
+    assert client.get("/api/calibration").json()["count"] == 0
+    # 猫还没有数据。
+    client.patch(f"/api/pets/{pet['id']}", json={"species": "cat"})
+    assert "weight" not in client.get(f"/api/pets/{pet['id']}").json()["records"][0]["estimates"]["methods"].get("chest", {})
 
 
 def test_own_size_chart(client):

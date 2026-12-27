@@ -102,7 +102,9 @@ def import_csv(library: Library, data: bytes) -> dict[str, int]:
 
 def export_rows(library: Library, details: bool) -> list[list[Any]]:
     """不带 details 时与导入模板的列相同，改完可以直接导回来。"""
-    extra = [f"{d.label}估算({METHODS[m]})" for m in METHODS for d in DIMENSIONS.values() if d.estimated] if details else []
+    # 体重只用来估胸围。
+    estimated = [(m, name) for m in METHODS for name, d in DIMENSIONS.items() if (name == "chest" if m == "weight" else d.estimated)] if details else []
+    extra = [f"{DIMENSIONS[name].label}估算({METHODS[m]})" for m, name in estimated]
     rows: list[list[Any]] = [HEADER + extra]
     flat = lambda values: " ".join(f"{v:g}" for v in values)
     for item in reversed(library.pets()):
@@ -112,7 +114,7 @@ def export_rows(library: Library, details: bool) -> list[list[Any]]:
             row += [flat(record["measurements"].get(name, [])) for name in DIMENSIONS]
             if details:
                 found = record["estimates"]["methods"]
-                row += [found.get(name, {}).get(m, {}).get("value", "") for m in METHODS for name, d in DIMENSIONS.items() if d.estimated]
+                row += [found.get(name, {}).get(m, {}).get("value", "") for m, name in estimated]
             rows.append(row)
     return rows
 

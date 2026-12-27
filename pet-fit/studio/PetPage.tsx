@@ -84,10 +84,13 @@ function RecordView({ pet, record, options, only, act, refresh }: RecordProps) {
       <div className="stack"><Advice pet={pet} record={record} />
       <section className="card">
         <h3>尺寸</h3>
+        <div className="meta">
+          <label>体重（公斤）<input inputMode="decimal" defaultValue={record.weight ?? ""} onBlur={event => { const text = event.target.value.trim(); if (text !== String(record.weight ?? "")) void act(path, "PATCH", { weight: text || null }); }} /></label>
+          {pet.species === "dog" && !record.weight && !record.measurements.chest?.length && <p className="dim">填了体重，不用照片也能估胸围，误差约 6%。</p>}
+        </div>
         <Sizes {...{ pet, record, options, act }} />
         <div className="meta">
           <label>采集日期<input type="date" defaultValue={record.date} onBlur={event => { if (event.target.value && event.target.value !== record.date) void act(path, "PATCH", { date: event.target.value }); }} /></label>
-          <label>体重（公斤）<input inputMode="decimal" defaultValue={record.weight ?? ""} onBlur={event => { const text = event.target.value.trim(); if (text !== String(record.weight ?? "")) void act(path, "PATCH", { weight: text || null }); }} /></label>
           <Choice label="当时的毛" choices={options.furs} value={record.fur} onChange={fur => void act(path, "PATCH", { fur })} />
           <label className="full">备注<input defaultValue={record.notes} placeholder="例如：刚剪过毛、拍的时候在动" onBlur={event => { if (event.target.value !== record.notes) void act(path, "PATCH", { notes: event.target.value }); }} /></label>
           <label className="check full"><input type="checkbox" checked={record.include} onChange={event => void act(path, "PATCH", { include: event.target.checked })} />用这次的数据修正估算</label>
@@ -102,10 +105,10 @@ function RecordView({ pet, record, options, only, act, refresh }: RecordProps) {
 /** 推荐尺码，以及还差什么才能更准。 */
 function Advice({ pet, record }: { pet: Pet; record: PetRecord }) {
   if (!record.sizes.length) return null;
-  const taped = Boolean(record.measurements.chest?.length), wide = record.sizes.some(item => item.range), end = (size: string | null) => size ?? "没有合适的";
+  const taped = Boolean(record.measurements.chest?.length), weighed = record.estimates.best.chest?.method === "weight", wide = record.sizes.some(item => item.range), end = (size: string | null) => size ?? "没有合适的";
   return <section className="card"><h3>推荐尺码</h3>
     <dl className="advice">{record.sizes.map(({ product, size, range, notes }) => <div key={product}><dt>{product}</dt><dd><b>{range ? `${end(range[0])} 到 ${end(range[1])}` : end(size)}</b>{range && <small>最可能是 {end(size)}</small>}{notes.map(text => <small key={text}>{text}</small>)}</dd></div>)}</dl>
-    <p className="dim">{taped ? "按软尺胸围选的。" : `按照片估算的胸围选的，已经扣掉毛厚。${wide ? "量一次胸围就能定下来。" : "下单前最好量一次胸围。"}`}{!pet.ownCharts && <>用的是临时尺码表，<a href="#sizes">换成自家的</a>。</>}</p>
+    <p className="dim">{taped ? "按软尺胸围选的。" : `${weighed ? "按体重推出的胸围选的。" : "按照片估算的胸围选的，已经扣掉毛厚。"}${wide ? "量一次胸围就能定下来。" : "下单前最好量一次胸围。"}`}{!pet.ownCharts && <>用的是临时尺码表，<a href="#sizes">换成自家的</a>。</>}</p>
   </section>;
 }
 
@@ -165,9 +168,10 @@ function WidthNote({ width: { from, ratio }, breed }: { width: PetRecord["estima
 function Sizes({ pet, record, options, act }: { pet: Pet; record: PetRecord; options: Options; act: RecordProps["act"] }) {
   const { estimates, measurements, warnings } = record, scales: string[] = Object.values(estimates.scale), hasRaw = record.runs.some(run => run.result.raw);
   return <>
-    {hasRaw && !scales.length && <p className="note">比例已经算好，还差一个真实长度。用软尺量<b>胸围</b>或<b>背长</b>，填一个就行，其他尺寸会立刻算出来。下次拍照时放一张<a href="api/ruler.pdf" target="_blank" rel="noreferrer">比例标记</a>，就不用量了。</p>}
+    {hasRaw && !scales.length && <p className="note">比例已经算好，{pet.species === "dog" ? <>还差体重或一个真实长度。填<b>体重</b>，或用软尺量<b>胸围</b>或<b>背长</b>，</> : <>还差一个真实长度。用软尺量<b>胸围</b>或<b>背长</b>，</>}填一个就行，其他尺寸会立刻算出来。下次拍照时放一张<a href="api/ruler.pdf" target="_blank" rel="noreferrer">比例标记</a>，就不用量了。</p>}
     {scales.includes("ruler") && <p className="dim">真实大小来自照片里的比例标记。</p>}
-    {hasRaw && !measurements.chest?.length && estimates.best.chest?.method !== "scan" && <WidthNote width={estimates.width} breed={pet.breed} />}
+    {scales.includes("weight") && <p className="note">胸围是按体重推的，其他尺寸再按照片里的比例换算，误差较大。量一次胸围会准很多。</p>}
+    {hasRaw && !measurements.chest?.length && (!estimates.best.chest || estimates.best.chest.method === "photo") && <WidthNote width={estimates.width} breed={pet.breed} />}
     <table className="sizes"><thead><tr><th>部位</th><th>软尺（厘米）</th><th>估算</th><th>相差</th></tr></thead>
       <tbody>{options.dimensions.map(dimension => {
         const tape = average(measurements[dimension.name]), found = estimates.best[dimension.name], base = scales.includes(dimension.name);

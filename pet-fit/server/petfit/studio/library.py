@@ -9,7 +9,7 @@ from statistics import fmean
 from typing import Any
 
 from ..pipeline import UserError
-from . import sizing
+from . import sizing, weight
 from .breeds import find, ratio, volume
 from .calibrate import Fit, Sample, describe, evaluate, train, ENOUGH_PETS, MIN_PETS
 from .db import Database, new_id
@@ -178,7 +178,7 @@ class Library:
         for pet in self.db.all("SELECT * FROM pets ORDER BY updated DESC, code"):
             count, seen = counts.get(pet["id"], {}), states.get(pet["id"], set())
             latest = self.db.one("SELECT * FROM records WHERE pet=? ORDER BY date DESC, created DESC LIMIT 1", pet["id"])
-            pet["sizes"] = self.record(latest, pet, fit, charts)["sizes"] if "measured" in seen or tapes.get(pet["id"]) else []
+            pet["sizes"] = self.record(latest, pet, fit, charts)["sizes"] if "measured" in seen or tapes.get(pet["id"]) or latest and latest["weight"] else []
             unpacked(pet)
             out.append({**pet, "photos": count.get("photos") or 0, "videos": count.get("videos") or 0, "cover": count.get("media"), "taped": tapes.get(pet["id"], 0),
                         "busy": bool(seen & {"running-side", "running-scan", "queued-side"}), "waiting": "queued-scan" in seen, "failed": bool(seen & {"failed-side", "failed-scan"}), "measured": "measured" in seen, "unchecked": pet["id"] in checks})
@@ -201,7 +201,7 @@ class Library:
         for run in runs:
             run["result"].pop("look", None)
         bulk = volume(pet["breed"], pet["species"], pet["coat"]) * FURS[row["fur"]][1]
-        found = estimates(runs, tape, pet["species"], pet["coat"], fit, bulk, ratio(pet["breed"], pet["species"], pet["coat"]))
+        found = estimates(runs, tape, pet["species"], pet["coat"], fit, bulk, ratio(pet["breed"], pet["species"], pet["coat"]), weight.chest(pet["species"], row["weight"], pet["birth"], row["date"]))
         # 软尺量过的用软尺，没量的用估算。
         known = {name: (fmean(tape[name]), 0.0) if tape.get(name) else (found["best"][name]["value"], found["best"][name]["sigma"]) for name in ("chest", "neck", "back") if tape.get(name) or name in found["best"]}
         sizes = sizing.recommend(charts, known, fit.loft(pet["species"], pet["coat"]) * bulk)

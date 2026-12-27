@@ -4,7 +4,7 @@ import type { Point } from "../core/photo";
 import type { BodyPoint, Landmarks } from "../core/silhouette";
 import type { Species } from "../core/species";
 
-export type Method = "photo" | "scan";
+export type Method = "photo" | "scan" | "weight";
 export interface Dimension { name: string; label: string; low: number; high: number; estimated: boolean; hint: string }
 export interface Options { dimensions: Dimension[]; species: Record<Species, string>; sexes: Record<string, string>; coats: Record<CoatType, string>; methods: Record<Method, string>; maxFileBytes: number; missing: Record<"side" | "scan", string[]>; data: string; furs: Record<string, string>; breeds: { name: string; species: Species; coat: CoatType }[]; recognises: boolean }
 export interface PetFields { code: string; species: Species; breed: string; sex: string; birth: string; coat: CoatType; notes: string }
@@ -19,8 +19,8 @@ export type Marks = Record<string, Point>;
 export interface RunResult { width?: number; height?: number; note?: string; auto?: Landmarks; raw?: Raw; checked?: boolean; /** 从背上往下拍的照片，只量胸宽 */ view?: "top"; top?: Marks; /** 胸宽 ÷ 背长 */ share?: number; model?: string; rotation?: [number, number, number, number]; coverage?: number }
 export interface Run { id: string; media: string | null; kind: "side" | "scan"; state: "queued" | "running" | "done" | "failed"; stage: string; progress: number; error: string; result: RunResult }
 export interface Media { id: string; kind: "photo" | "video"; name: string; bytes: number; points: { points: Marks } | null; view: "" | "side" | "top" }
-export interface Estimate { method: Method; outer: number; value: number; sigma: number }
-export interface PetRecord { id: string; date: string; weight: number | null; notes: string; fur: string; sizes: SizeAdvice[]; include: boolean; measurements: Record<string, number[]>; media: Media[]; runs: Run[]; warnings: string[]; estimates: { methods: Record<string, Partial<Record<Method, Estimate>>>; best: Record<string, Estimate>; scale: Partial<Record<Method, "back" | "height" | "chest" | "card" | "ruler" | "photo">>; /** 胸宽的依据，ratio 是胸宽 ÷ 胸深 */ width: { from: "top" | "breed" | "species"; ratio: number }; checked: boolean } }
+export interface Estimate { method: Method; /** 外轮廓。体重推的没有 */ outer: number | null; value: number; sigma: number }
+export interface PetRecord { id: string; date: string; weight: number | null; notes: string; fur: string; sizes: SizeAdvice[]; include: boolean; measurements: Record<string, number[]>; media: Media[]; runs: Run[]; warnings: string[]; estimates: { methods: Record<string, Partial<Record<Method, Estimate>>>; best: Record<string, Estimate>; scale: Partial<Record<Method, "back" | "height" | "chest" | "card" | "ruler" | "weight" | "photo">>; /** 胸宽的依据，ratio 是胸宽 ÷ 胸深 */ width: { from: "top" | "breed" | "species"; ratio: number }; checked: boolean } }
 export interface Pet extends PetFields, Known { id: string; ownCharts: boolean; records: PetRecord[] }
 interface Errors { mae: number; bias: number }
 export interface Calibration {

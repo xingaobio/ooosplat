@@ -36,8 +36,8 @@ def mean(values: list[float] | None) -> float | None:
     return statistics.fmean(values) if values else None
 
 
-# 标记或卡片离身体远近不同会让比例偏一点；靠胸围换算时还带着照片宽度的误差。
-SCALE_SIGMA = {"ruler": 0.04, "card": 0.05, "chest": 0.05, "photo": 0.06}
+# 标记或卡片离身体远近不同会让比例偏一点；靠胸围换算时还带着照片宽度的误差，胸围是体重推的就再加上推算的误差。
+SCALE_SIGMA = {"ruler": 0.04, "card": 0.05, "chest": 0.05, "weight": 0.08, "photo": 0.06}
 
 
 # 胸宽从哪里来，以及它给胸围和腰围带来的相对误差。初始经验值。
@@ -85,8 +85,8 @@ class Width:
         return out
 
 
-def scale_of(raw: dict[str, float], tape: dict[str, list[float]], result: dict[str, Any], thick: float = 0) -> tuple[float, str] | None:
-    """每单位多少厘米，以及依据。软尺长度最可靠，其次是照片里的比例标记或卡片，最后是软尺胸围加上毛厚 thick。"""
+def scale_of(raw: dict[str, float], tape: dict[str, list[float]], result: dict[str, Any], thick: float = 0, guess: float | None = None) -> tuple[float, str] | None:
+    """每单位多少厘米，以及依据。软尺长度最可靠，其次是照片里的比例标记或卡片，再是软尺胸围加上毛厚 thick，最后是体重推出的胸围 guess。"""
     for name in ("back", "height"):
         value = mean(tape.get(name))
         if value and raw.get(name, 0) > 0:
@@ -94,11 +94,12 @@ def scale_of(raw: dict[str, float], tape: dict[str, list[float]], result: dict[s
     for name, length in (("card", CARD_CM), ("ruler", SIDE_CM)):
         if result.get(name):
             return length / result[name], name
-    chest = mean(tape.get("chest"))
-    return ((chest + thick) / raw["chest"], "chest") if chest and raw.get("chest", 0) > 0 else None
+    taped = mean(tape.get("chest"))
+    chest = taped or guess
+    return ((chest + thick) / raw["chest"], "chest" if taped else "weight") if chest and raw.get("chest", 0) > 0 else None
 
 
-def outer_sizes(runs: list[dict], tape: dict[str, list[float]], checked: bool = False, thick: float = 0, width: Width | None = None) -> tuple[dict[str, dict[str, float]], dict[str, str]]:
+def outer_sizes(runs: list[dict], tape: dict[str, list[float]], checked: bool = False, thick: float = 0, width: Width | None = None, guess: float | None = None) -> tuple[dict[str, dict[str, float]], dict[str, str]]:
     """每种方法、每个部位的外轮廓厘米数，还没有修正。多张照片取中位数。
 
     用来定尺度的那个部位等于软尺值本身，不能算作估算，所以去掉。
@@ -117,9 +118,9 @@ def outer_sizes(runs: list[dict], tape: dict[str, list[float]], checked: bool = 
             continue
         if width and run["kind"] == "side":
             raw = width.apply(raw)
-        found = scale_of(raw, tape, result, thick)
+        found = scale_of(raw, tape, result, thick, guess)
         seen = values.get("photo", {}).get("back")
-        if run["kind"] == "scan" and (not found or found[1] == "chest") and seen and raw.get("back"):
+        if run["kind"] == "scan" and (not found or found[1] == "chest" or found[1] == "weight" and by.get("photo") != "weight") and seen and raw.get("back"):
             # 3D 模型本身没有大小，借用照片算出的背长。
             found = statistics.median(seen) / raw["back"], "photo"
         if checked and found and found[1] == "chest":
@@ -129,16 +130,17 @@ def outer_sizes(runs: list[dict], tape: dict[str, list[float]], checked: bool = 
         scale, source = found
         method = "scan" if run["kind"] == "scan" else "photo"
         by[method] = source
+        base = {"photo": "back", "weight": "chest"}.get(source, source)
         for name, value in raw.items():
-            if name != ("back" if source == "photo" else source) and value and math.isfinite(value):
+            if name != base and value and math.isfinite(value):
                 values.setdefault(method, {}).setdefault(name, []).append(value * scale)
     return {method: {name: statistics.median(v) for name, v in dims.items()} for method, dims in values.items()}, by
 
 
-def estimates(runs: list[dict], tape: dict[str, list[float]], species: str, coat: str, fit: Fit, volume: float = 1.0, ratio: float | None = None) -> dict[str, Any]:
-    """ratio 是这个品种的胸宽 ÷ 胸深。"""
+def estimates(runs: list[dict], tape: dict[str, list[float]], species: str, coat: str, fit: Fit, volume: float = 1.0, ratio: float | None = None, heavy: tuple[float, float] | None = None) -> dict[str, Any]:
+    """ratio 是这个品种的胸宽 ÷ 胸深，heavy 是体重推出的胸围和一个标准差。"""
     width = Width(species, ratio)
-    outer, by = outer_sizes(runs, tape, thick=2 * math.pi * fit.loft(species, coat) * volume, width=width)
+    outer, by = outer_sizes(runs, tape, thick=2 * math.pi * fit.loft(species, coat) * volume, width=width, guess=heavy and heavy[0])
     seen = width.seen(runs, False)
     sides = [seen.of(run["result"]["raw"]) for run in runs if run["kind"] == "side" and run["state"] == "done" and run["result"].get("raw")]
     found = max(sides, key=lambda side: side[1] == "top", default=seen.of({}))
@@ -151,6 +153,8 @@ def estimates(runs: list[dict], tape: dict[str, list[float]], species: str, coat
                 sigma = math.hypot(sigma, WIDTH_SIGMA[found[1]] * predicted)
             entry = {"method": method, "outer": round(value, 2), "value": round(predicted, 2), "sigma": round(sigma, 2)}
             out.setdefault(name, {})[method] = entry
+    if heavy:
+        out.setdefault("chest", {})["weight"] = {"method": "weight", "outer": None, "value": round(heavy[0], 2), "sigma": round(heavy[1], 2)}
     best = {name: min(found.values(), key=lambda e: e["sigma"]) for name, found in out.items()}
     return {"methods": out, "best": best, "scale": by, "width": {"from": found[1], "ratio": round(found[0], 2), "odd": bool(seen.share and sides and found[1] != "top")}, "checked": any(run["result"].get("checked") for run in runs)}
 
@@ -164,7 +168,14 @@ def warnings(tape: dict[str, list[float]], estimate: dict[str, Any], breed: Bree
             out.append(f"{label}几次量的结果相差较大，请再量一次。")
         best = estimate["best"].get(name)
         if best and abs(best["value"] - statistics.fmean(values)) > max(3 * best["sigma"], 0.2 * statistics.fmean(values)):
-            out.append(f"{label}软尺是 {statistics.fmean(values):.1f}，估算是 {best['value']:.1f}，相差很多。请检查是否填错，或照片标点是否准确。")
+            out.append(f"{label}软尺是 {statistics.fmean(values):.1f}，估算是 {best['value']:.1f}，相差很多。请检查" + ("软尺和体重是否填错。" if best["method"] == "weight" else "是否填错，或照片标点是否准确。"))
+    chests = estimate["methods"].get("chest", {})
+    if not tape.get("chest") and "weight" in chests:
+        heavy = chests["weight"]
+        for method, label in (("photo", "照片"), ("scan", "3D 模型")):
+            other = chests.get(method)
+            if other and abs(other["value"] - heavy["value"]) > max(0.2 * heavy["value"], 2 * math.hypot(other["sigma"], heavy["sigma"])):
+                out.append(f"胸围按{label}算是 {other['value']:.1f}，按体重算是 {heavy['value']:.1f}，相差很多。请检查体重是否填错、标点是否准确，再用软尺量一次胸围。")
     if estimate["width"]["odd"]:
         out.append("俯拍照量出的胸宽和侧面照对不上，没有采用。请检查两张照片的标点。")
     chest, neck, waist = (mean(tape.get(name)) for name in ("chest", "neck", "waist"))
