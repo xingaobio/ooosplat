@@ -17,6 +17,7 @@ export interface BodyParams {
   neckAngle: number;
 }
 
+export type Species = "dog" | "cat";
 export type Vec3 = [number, number, number];
 export interface Ring { center: Vec3; up: Vec3; halfUp: number; halfSide: number }
 export type Part = "trunk" | "head" | "leg" | "tail" | "ear";
@@ -55,7 +56,7 @@ function curve(knots: [number, number][], q: number): number {
 
 export class Body {
   readonly rings: Ring[] = [];
-  constructor(readonly params: BodyParams) {
+  constructor(readonly params: BodyParams, readonly species: Species = "dog") {
     for (const [key, value] of Object.entries(params)) {
       if (!Number.isFinite(value) || (key !== "neckAngle" && value <= 0)) throw new RangeError(`无效的体型参数 ${key}: ${value}`);
     }
@@ -120,7 +121,7 @@ export class Body {
     // 头
     const end = this.ringAt(2), pitch = -0.18, dir: Vec3 = [Math.cos(pitch), Math.sin(pitch), 0], up: Vec3 = [-dir[1], dir[0], 0];
     const base: Vec3 = [end.center[0] - r * 0.35, end.center[1] + r * 0.45, 0], HL = N * 0.52;
-    const profile: [number, number, number, number][] = [[-0.12, 0.05, 0.05, 0], [-0.08, 0.7, 0.68, 0], [0.04, 1.08, 1.05, 0], [0.22, 1.2, 1.14, 0], [0.4, 1.08, 1, -0.05], [0.52, 0.76, 0.72, -0.28], [0.68, 0.6, 0.58, -0.4], [0.88, 0.52, 0.52, -0.44], [0.97, 0.38, 0.4, -0.42], [1, 0.04, 0.04, -0.4]];
+    const profile: [number, number, number, number][] = this.species === "cat" ? [[-0.12, 0.05, 0.05, 0], [-0.08, 0.7, 0.7, 0], [0.04, 1.08, 1.1, 0], [0.24, 1.2, 1.22, 0], [0.42, 1.1, 1.12, -0.04], [0.56, 0.86, 0.86, -0.16], [0.66, 0.6, 0.62, -0.26], [0.73, 0.4, 0.44, -0.28], [0.76, 0.04, 0.04, -0.28]] : [[-0.12, 0.05, 0.05, 0], [-0.08, 0.7, 0.68, 0], [0.04, 1.08, 1.05, 0], [0.22, 1.2, 1.14, 0], [0.4, 1.08, 1, -0.05], [0.52, 0.76, 0.72, -0.28], [0.68, 0.6, 0.58, -0.4], [0.88, 0.52, 0.52, -0.44], [0.97, 0.38, 0.4, -0.42], [1, 0.04, 0.04, -0.4]];
     out.push(tube(profile.map(([t, a, b, dy]) => ({ center: [base[0] + dir[0] * t * HL + up[0] * dy * r, base[1] + dir[1] * t * HL + up[1] * dy * r, 0], up, halfUp: a * r, halfSide: b * r })), "head", offset * 0.3));
 
     // 耳朵、四肢、尾巴
@@ -133,10 +134,10 @@ export class Body {
       const hz = side * hip.halfSide * 0.62, hx = hip.center[0], hy = hip.center[1] - hip.halfUp * 0.05;
       out.push(leg([[hx, hy, hz, 1.7], [hx + lr * 0.5, hy * 0.72, hz, 1.45], [hx - lr * 0.3, hy * 0.45, hz, 0.85], [hx - lr * 1.2, hy * 0.28, hz, 0.58], [hx - lr * 0.95, lr * 0.62, hz, 0.75], [hx - lr * 0.75, lr * 0.05, hz, 0.7]], lr, offset * 0.3));
     }
-    const tail = this.ringAt(0), tr = Math.max(H, L) * 0.028;
+    const tail = this.ringAt(0), cat = this.species === "cat", tr = Math.max(H, L) * (cat ? 0.036 : 0.028), long = cat ? 1.7 : 1, taper = cat ? 0.35 : 0.9;
     out.push(tube(Array.from({ length: 13 }, (_, i) => {
       const t = i / 12, a = 0.35 + t * 1.5;
-      return { center: [tail.center[0] - tail.halfUp * 0.4 - Math.sin(a) * L * 0.2 * t - t * L * 0.06, tail.center[1] + tail.halfUp * 0.55 + t * t * L * 0.24, 0] as Vec3, up: [Math.sin(a), Math.cos(a), 0] as Vec3, halfUp: tr * (1.15 - t * 0.9) + 0.02, halfSide: tr * (1.15 - t * 0.9) + 0.02 };
+      return { center: [tail.center[0] - tail.halfUp * 0.4 - (Math.sin(a) * L * 0.2 * t + t * L * 0.06) * long, tail.center[1] + tail.halfUp * 0.55 + t * t * L * 0.24, 0] as Vec3, up: [Math.sin(a), Math.cos(a), 0] as Vec3, halfUp: tr * (1.15 - t * taper) + 0.02, halfSide: tr * (1.15 - t * taper) + 0.02 };
     }), "tail", offset * 0.3));
     return out;
   }
@@ -145,7 +146,7 @@ export class Body {
   face(): { eyes: [Vec3, Vec3]; nose: Vec3; radius: number } {
     const r = this.params.neckGirth / (2 * Math.PI), HL = this.params.neckGirth * 0.52, end = this.ringAt(2), pitch = -0.18;
     const at = (t: number, dy: number, z: number): Vec3 => [end.center[0] - r * 0.35 + Math.cos(pitch) * t * HL - Math.sin(pitch) * dy * r, end.center[1] + r * 0.45 + Math.sin(pitch) * t * HL + Math.cos(pitch) * dy * r, z];
-    return { eyes: [at(0.45, 0.42, -r * 0.62), at(0.45, 0.42, r * 0.62)], nose: at(0.985, -0.22, 0), radius: r * 0.15 };
+    return { eyes: (this.species === "cat" ? [at(0.6, 0.3, -r * 0.5), at(0.6, 0.3, r * 0.5)] : [at(0.45, 0.42, -r * 0.62), at(0.45, 0.42, r * 0.62)]) as [Vec3, Vec3], nose: this.species === "cat" ? at(0.75, -0.16, 0) : at(0.985, -0.22, 0), radius: r * (this.species === "cat" ? 0.11 : 0.15) };
   }
 }
 

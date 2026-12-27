@@ -308,6 +308,50 @@ License: Apache-2.0
 License text: LICENSE
 Source: https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter
 
+SigLIP 2 base patch16-224, vision encoder, 4-bit ONNX (pet-fit data platform only, downloaded at first start)
+-------------------------------------------------------------------------------------------------------------
+SHA-256: 03e61be280fb24114facd87a1e1e6b2b654aad49845686da2f930c72740914aa
+Use: Judge species, breed and coat from a photo. pet-fit/reference/breeds.npz holds
+text embeddings computed with the matching text encoder.
+License: Apache-2.0
+License text: LICENSE
+Source: https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX
+
+RTMPose-m animal pose, LiteRT (pet-fit data platform only, downloaded at first start)
+-------------------------------------------------------------------------------------
+SHA-256: 7fbfc03239cebc1f657efab722849bc9b30d36d3d4371118aed2aaf4041e742f
+Use: Find the neck, tail root and legs in a photo.
+License: Apache-2.0
+License text: LICENSE
+Source: https://huggingface.co/litert-community/RTMPose-Animal-AP10K-LiteRT
+Upstream: https://github.com/open-mmlab/mmpose
+Training data: AP-10K (https://github.com/AlexTheBad/AP-10K), CC BY 4.0
+
+BiRefNet lite 512, ONNX (pet-fit data platform only, downloaded at first start)
+-------------------------------------------------------------------------------
+SHA-256: eff9216bb2f9d3f023d9c2b7196845a7485739ab1f231593633e4d2344ffc516
+Use: Cut the pet out of a photo.
+License: MIT
+Copyright: see LICENSE in the source repository
+Source: https://huggingface.co/studioludens/birefnet-lite-512
+Upstream: https://github.com/ZhengPeng7/BiRefNet
+
+ONNX Runtime (pet-fit data platform only, installed by pip, not distributed here)
+---------------------------------------------------------------------------------
+Version: 1.32.0
+Use: Run the two ONNX models above.
+License: MIT
+Source: https://github.com/microsoft/onnxruntime
+
+pillow-heif (pet-fit data platform only, installed by pip, not distributed here)
+-------------------------------------------------------------------------------
+Version: 1.9.0
+Use: Read HEIC photos taken with an iPhone.
+License: see the LICENSE files inside the installed package. Its wheels contain
+libheif and codec libraries under LGPL and GPL terms, so review them before
+shipping the platform to other people.
+Source: https://github.com/bigcat88/pillow_heif
+
 Exact native engine archive and executable SHA-256 values are recorded in
 engines/manifest.json for Windows, engines/manifest.linux.json for the Ubuntu
 24.04 Alpha, and engines/manifest.macos.json for Apple Silicon macOS.

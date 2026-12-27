@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Body, CHEST_Q, NECK_Q, type Vec3 } from "./body";
 import { PRESETS } from "./samples";
-import { guessLandmarks, refineByColour, guidedFilter, largestPart, type Mask } from "./silhouette";
+import { guessLandmarks, refineByColour, guidedFilter, JOINTS, largestPart, type Joints, type Mask } from "./silhouette";
 
 /** 把身体模型正侧面投影成轮廓。每厘米 6 像素。 */
 function silhouette(body: Body, flip = false): { mask: Mask; toPixel: (p: Vec3) => { x: number; y: number } } {
@@ -33,6 +33,36 @@ describe("轮廓标点", () => {
     const body = new Body(PRESETS[0].body), right = guessLandmarks(silhouette(body).mask)!, left = guessLandmarks(silhouette(body, true).mask)!;
     expect(left.facesRight).toBe(false);
     for (const key of Object.keys(right.points) as (keyof typeof right.points)[]) expect(gap({ x: 1000 - left.points[key].x, y: left.points[key].y }, right.points[key])).toBeLessThan(18);
+  });
+  /** 照着只看轮廓时的结果摆出关节点，再按需要挪动。 */
+  const jointsOf = (params: Body["params"], move: Partial<Record<keyof Joints, [number, number]>> = {}): Joints => {
+    const { points: p, frontPaw, rearPaw, crown, nose } = guessLandmarks(silhouette(new Body(params)).mask)!, eye = { x: (nose.x + crown.x) / 2, y: (nose.y + crown.y) / 2 }, long = frontPaw.x - p.tailBase.x;
+    const leg = (paw: { x: number; y: number }, side: string, end: string) => ({ [`${side}Shoulder`]: { x: paw.x, y: paw.y - long * 0.4 }, [`${side}Elbow`]: { x: paw.x, y: paw.y - long * 0.2 }, [`${side}${end}Paw`]: paw });
+    const all = { leftEye: eye, rightEye: eye, nose, neck: { x: (p.neckTop.x + p.neckBottom.x) / 2, y: (p.neckTop.y + p.neckBottom.y) / 2 }, tail: p.tailBase, ...leg(frontPaw, "left", "Front"), ...leg(frontPaw, "right", "Front"),
+      ...Object.fromEntries(["left", "right"].flatMap(side => [[`${side}Hip`, { x: rearPaw.x, y: rearPaw.y - long * 0.4 }], [`${side}Knee`, { x: rearPaw.x, y: rearPaw.y - long * 0.2 }], [`${side}RearPaw`, rearPaw]])) } as Record<string, { x: number; y: number }>;
+    return Object.fromEntries(JOINTS.map(name => [name, { x: all[name].x + (move[name]?.[0] ?? 0), y: all[name].y + (move[name]?.[1] ?? 0), sure: 1 }])) as Joints;
+  };
+  it.each(PRESETS)("$name 有关节点时，背长、胸深和颈宽也接近真值", ({ body: params }) => {
+    const body = new Body(params), p = guessLandmarks(silhouette(body).mask, jointsOf(params))!, ring = (q: number) => 2 * body.ringAt(q).halfUp * 6;
+    expect(p.sideOn).toBe(true);
+    const errors = [gap(p.points.neckBase, p.points.tailBase) / (params.backLength * 6), gap(p.points.chestTop, p.points.chestBottom) / ring(CHEST_Q), gap(p.points.neckTop, p.points.neckBottom) / ring(NECK_Q)].map(v => v - 1);
+    for (const error of errors) expect(Math.abs(error)).toBeLessThan(0.16);
+  });
+  it("左右腿朝同一边错开是斜着拍，一前一后是在走路", () => {
+    const { body: params } = PRESETS[0], { mask } = silhouette(new Body(params));
+    expect(guessLandmarks(mask, jointsOf(params, { leftShoulder: [70, 0], leftHip: [70, 0] }))!.sideOn).toBe(false);
+    expect(guessLandmarks(mask, jointsOf(params, { leftShoulder: [40, 0], leftHip: [-40, 0] }))!.sideOn).toBe(true);
+  });
+  it("屁股被画面切掉时不标点", () => {
+    const { body: params } = PRESETS[0], { mask } = silhouette(new Body(params)), joints = jointsOf(params), cut = Math.round(joints.tail.x), width = mask.width - cut;
+    const data = Uint8Array.from({ length: width * mask.height }, (_, i) => mask.data[Math.floor(i / width) * mask.width + cut + i % width]);
+    const moved = Object.fromEntries(Object.entries(joints).map(([name, joint]) => [name, { ...joint, x: joint.x - cut }])) as Joints;
+    expect(guessLandmarks({ width, height: mask.height, data }, moved)).toBeUndefined();
+  });
+  it("坐着或看不清关节时不标点", () => {
+    const { body: params } = PRESETS[0], { mask } = silhouette(new Body(params)), joints = jointsOf(params);
+    expect(guessLandmarks(mask, jointsOf(params, { leftHip: [0, 400], rightHip: [0, 400] }))).toBeUndefined();
+    expect(guessLandmarks(mask, { ...joints, tail: { ...joints.tail, sure: 0.1 } })).toBeUndefined();
   });
   it("空白或看不到腿的轮廓不乱标", () => {
     expect(guessLandmarks({ width: 100, height: 100, data: new Uint8Array(10000) })).toBeUndefined();
