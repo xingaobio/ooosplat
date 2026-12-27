@@ -20,7 +20,7 @@ from ..config import Config
 from ..pipeline import UserError
 from . import exchange, references, sizing, top
 from .breeds import breeds
-from .db import Database, new_id
+from .db import Database, hold, new_id
 from .files import PHOTOS, VIDEOS, Files, check_video, grab, open_photo, save_photo, save_thumb
 from .jobs import SET_PHOTOS, Processor
 from .library import Library, clean_measurements, clean_record
@@ -39,6 +39,8 @@ TOP_POINTS = set(top.POINTS)
 
 
 def create_app(config: Config, script: Path, web: Path, processor_type: type[Processor] = Processor) -> FastAPI:
+    # 先确认没有另一个平台在用这个文件夹：下面会清空临时文件，并把没做完的任务重新排队。
+    held = hold(config.data)
     db, files, measurer = Database(config.data / "library.sqlite"), Files(config.data), Measurer(script)
     library, processor = Library(db), processor_type(config, db, files, measurer)
     references.sync(db)
@@ -51,6 +53,7 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
         yield
         processor.close()
         db.close()
+        held.close()
 
     app = FastAPI(title="pet-fit studio", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
@@ -135,10 +138,8 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
     def change_pet(id: str, values: dict = Body()) -> dict:
         before = find("pets", id)["species"]
         library.change_pet(id, values)
-        # 猫和狗按不同的体型比例量，改了物种要重新量。
         if values.get("species", before) != before:
-            for media in db.all("SELECT media.* FROM media JOIN records ON records.id=media.record WHERE pet=?", id):
-                processor.redo(media)
+            processor.redo_pet(id)
         return library.pet(id)
 
     @app.delete("/api/pets/{id}", dependencies=guard, status_code=204)
@@ -401,7 +402,7 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
             data += chunk
             if len(data) > 5_000_000:
                 raise HTTPException(413, "表格不能超过 5 MB")
-        return await run_in_threadpool(exchange.import_csv, library, data)
+        return await run_in_threadpool(exchange.import_csv, library, data, processor.redo_pet)
 
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True))

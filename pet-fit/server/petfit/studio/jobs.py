@@ -155,13 +155,21 @@ class Processor:
 
     def redo(self, media: dict) -> None:
         with self.db.transaction():
+            # 正在量的侧面照用的是改动前的设置，停下重来。3D 重建很久，而且到最后量尺寸时才看物种，所以让它做完。
+            stale = self.db.all("SELECT id FROM runs WHERE media=? AND kind='side' AND state='running'", media["id"])
             # 做好的 3D 模型留到新的做完再换。
-            self.db.all("DELETE FROM runs WHERE media=? AND (state='failed' OR (state='done' AND kind='side'))", media["id"])
+            self.db.all("DELETE FROM runs WHERE media=? AND (state='failed' OR (state IN ('running','done') AND kind='side'))", media["id"])
             waiting = {run["kind"] for run in self.db.all("SELECT kind FROM runs WHERE media=? AND state IN ('queued','running')", media["id"])}
             for kind in ("side", "scan") if media["kind"] == "video" else ("side",):
                 if kind not in waiting:
                     self.db.queue(media["record"], kind, media["id"])
+        self.cancel([run["id"] for run in stale])
         self.wake()
+
+    def redo_pet(self, pet: str, but: str = "") -> None:
+        """猫和狗按不同的体型比例量，改了物种要全部重新量。"""
+        for media in self.db.all("SELECT media.* FROM media JOIN records ON records.id=media.record WHERE pet=? AND media.id<>?", pet, but):
+            self.redo(media)
 
     def add_photo_set(self, record: str) -> bool:
         """同一条记录的照片够多时，一起做 3D 重建。"""
@@ -231,6 +239,8 @@ class Processor:
                 (work / f"{i}.mask").write_bytes((mask > 0).astype(np.uint8).tobytes())
                 masks[i] = mask
             report((done + 1) / len(picked))
+        if cancel.is_set():
+            raise Cancelled
         # 俯拍照只用来量胸宽。从背上看不清品种，所以也不拿它判断。
         seek = {"top": measure_top, "": find_top}.get(media["view"]) if media["kind"] == "photo" and joints.get(0) else None
         top = seek(masks[0], np.array(joints[0])) if seek else None
@@ -279,8 +289,7 @@ class Processor:
         look = np.mean([recogniser.look(read_rgb(shots[i]), masks[i]) for i in chosen], axis=0)
         pet = self.db.one("SELECT pet FROM records WHERE id=?", media["record"])
         if pet and self.library.identify(pet["pet"], media["id"], look):
-            for other in self.db.all("SELECT media.* FROM media JOIN records ON records.id=media.record WHERE pet=? AND media.id<>?", pet["pet"], media["id"]):
-                self.redo(other)
+            self.redo_pet(pet["pet"], but=media["id"])
         return {"look": pack(look)}
 
     def from_points(self, marked: dict, view: str, species: str) -> dict[str, Any]:
@@ -298,7 +307,6 @@ class Processor:
 
     # 3D 重建 --------------------------------------------------------------
     def do_scan(self, run: dict, cancel: threading.Event) -> dict:
-        species = self.species(run["record"])
         uploads, work, out = (self.files.temporary(f"{run['id']}-{name}") for name in ("in", "work", "out"))
         for folder in (uploads, work, out):
             shutil.rmtree(folder, ignore_errors=True)
@@ -313,15 +321,12 @@ class Processor:
                 for i, media in enumerate(self.photos(run["record"])):
                     (uploads / f"{i:04d}.jpg").symlink_to((self.files.derived(media["id"]) / "image.jpg").resolve())
             result = self.pipeline(run["id"], cancel).run(uploads, work, out)
-            result["note"] = ""
-            try:
-                measured = self.measurer.ask(kind="scan", species=species, path=str(out / "points.f32"))
-                result |= measured
-                if measured["method"] == "align":
-                    result["note"] = "没能在模型上找准颈根和尾根，尺寸是整体贴合得到的，误差会大一些。"
-            except RuntimeError as error:
-                log.warning("量不出尺寸：%s", error)
-                result["note"] = "模型做好了，但自动量不出尺寸。常见原因是没有站直。"
+            # 重建期间物种可能改过，所以现在才看；量的时候又改了就再量一次。
+            species = ""
+            while species != (now := self.species(run["record"])):
+                species = now
+                sizes = self.scan_sizes(species, out / "points.f32")
+            result |= sizes
             with self.db.transaction():
                 if cancel.is_set() or not self.db.one("SELECT id FROM runs WHERE id=?", run["id"]):
                     raise Cancelled
@@ -335,6 +340,14 @@ class Processor:
         finally:
             for folder in (uploads, work, out):
                 shutil.rmtree(folder, ignore_errors=True)
+
+    def scan_sizes(self, species: str, points: Path) -> dict[str, Any]:
+        try:
+            sizes = self.measurer.ask(kind="scan", species=species, path=str(points))
+        except RuntimeError as error:
+            log.warning("量不出尺寸：%s", error)
+            return {"note": "模型做好了，但自动量不出尺寸。常见原因是没有站直。"}
+        return {**sizes, "note": "没能在模型上找准颈根和尾根，尺寸是整体贴合得到的，误差会大一些。" if sizes["method"] == "align" else ""}
 
     def pipeline(self, run: str, cancel: threading.Event) -> Pipeline:
         return StudioPipeline(self.config, self.segmenter("scan"), lambda stage, progress: self.db.report(run, stage, progress), cancel)

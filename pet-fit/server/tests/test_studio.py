@@ -2,6 +2,7 @@ import io
 import json
 import re
 import sqlite3
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -15,7 +16,7 @@ from petfit.config import Config
 from petfit.studio import calibrate, exchange, recognise, references, ruler, sizing, weight
 from petfit.studio.breeds import breeds, find, volume
 from petfit.studio.app import create_app
-from petfit.studio.db import SCHEMA, VERSION, Database
+from petfit.studio.db import SCHEMA, VERSION, Database, InUse
 from petfit.studio.jobs import Processor
 from petfit.studio.measure import Measurer, estimates
 from petfit.studio.names import CHEST_RATIO, COATS, FURS
@@ -760,3 +761,99 @@ def test_top_photo_is_not_used_to_judge_the_breed(make, monkeypatch):
         assert client.put(f"/api/records/{record}/media", params={"name": "旺财 俯拍.jpg"}, content=picture((9, 90, 200), (240, 240))).status_code == 201
         runs = settle(client, pet["id"])["records"][0]["runs"]
         assert [run["result"].get("view") for run in runs] == ["top", "top"]
+
+
+@pytest.fixture
+def held(monkeypatch):
+    """第一次测量停在半路，直到放行。"""
+    class Held:
+        entered, gate, species = threading.Event(), threading.Event(), []
+    held = Held()
+
+    def slow(self, **request):
+        held.species.append(request["species"])
+        held.entered.set()
+        assert held.gate.wait(10)
+        return ask(self, **request)
+    monkeypatch.setattr(Measurer, "ask", slow)
+    yield held
+    held.gate.set()
+
+
+def test_changes_while_measuring_are_not_lost(client, held):
+    pet = add(client, species="dog")
+    record = pet["records"][0]["id"]
+    media = put(client, record, picture()).json()["id"]
+    assert held.entered.wait(5)
+    client.patch(f"/api/pets/{pet['id']}", json={"species": "cat"})
+    held.gate.set()
+    runs = settle(client, pet["id"])["records"][0]["runs"]
+    assert held.species == ["dog", "cat"] and [run["state"] for run in runs] == ["done"]
+    held.gate.clear()
+    held.entered.clear()
+    client.post(f"/api/media/{media}/redo")
+    assert held.entered.wait(5)
+    assert client.patch(f"/api/media/{media}", json={"view": "top"}).status_code == 204
+    held.gate.set()
+    runs = settle(client, pet["id"])["records"][0]["runs"]
+    assert len(runs) == 1 and runs[0]["result"]["view"] == "top" and "raw" not in runs[0]["result"]
+
+
+def test_scan_uses_the_species_set_during_reconstruction(make, monkeypatch):
+    seen = []
+
+    def sizes(self, species, points):
+        seen.append(species)
+        if len(seen) == 1:
+            processor.db.change("pets", pet, species="cat")
+        return {"note": ""}
+
+    class Rebuilt:
+        def run(self, uploads, work, out):
+            out.mkdir()
+            return {"model": "model.sog"}
+    monkeypatch.setattr(FakeProcessor, "scan_sizes", sizes)
+    monkeypatch.setattr(FakeProcessor, "pipeline", lambda *_: Rebuilt())
+    with make() as client:
+        processor = client.app.state.processor
+        found = add(client, species="dog")
+        pet, record = found["id"], found["records"][0]["id"]
+        run = processor.db.queue(record, "scan", None)
+        processor.do_scan(processor.db.one("SELECT * FROM runs WHERE id=?", run), threading.Event())
+    assert seen == ["dog", "cat"]
+
+
+def test_second_start_leaves_the_first_alone(make, tmp_path, held):
+    with make() as client:
+        pet = add(client)
+        put(client, pet["records"][0]["id"], picture())
+        assert held.entered.wait(5)
+        part = tmp_path / "数据/tmp/uploading.jpg"
+        part.write_bytes(b"x")
+        with pytest.raises(InUse):
+            make()
+        assert part.exists()
+        assert client.get(f"/api/pets/{pet['id']}").json()["records"][0]["runs"][0]["state"] == "running"
+        held.gate.set()
+        settle(client, pet["id"])
+    # 关掉以后可以再打开。
+    with make() as client:
+        assert len(client.get("/api/pets").json()) == 1
+
+
+def test_table_import_measures_again_when_species_changes(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(Measurer, "ask", lambda self, **request: (seen.append(request["species"]), ask(self, **request))[1])
+    pet = add(client, code="A", species="dog")
+    put(client, pet["records"][0]["id"], picture())
+    settle(client, pet["id"])
+    assert client.post("/api/import", content="编号,物种\nA,狗\n".encode()).status_code == 200
+    settle(client, pet["id"])
+    assert seen == ["dog"]
+    # 整份没有导入时也不重新量。
+    assert client.post("/api/import", content="编号,物种\nA,猫\nB,鱼\n".encode()).status_code == 400
+    settle(client, pet["id"])
+    assert seen == ["dog"]
+    assert client.post("/api/import", content="编号,物种\nA,猫\n".encode()).status_code == 200
+    settle(client, pet["id"])
+    assert seen == ["dog", "cat"]

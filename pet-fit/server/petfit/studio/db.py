@@ -64,6 +64,24 @@ def new_id() -> str:
     return uuid.uuid4().hex
 
 
+class InUse(RuntimeError):
+    pass
+
+
+def hold(folder: Path) -> sqlite3.Connection:
+    """占住数据文件夹，直到关闭或程序退出。借用 SQLite 的文件锁，各系统都能用，程序崩溃也会自动放开。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    held = sqlite3.connect(folder / "in-use", timeout=0, check_same_thread=False, isolation_level=None)
+    try:
+        held.execute("BEGIN EXCLUSIVE")
+    except sqlite3.OperationalError as error:
+        held.close()
+        if "locked" not in str(error):
+            raise
+        raise InUse("平台已经打开了。") from None
+    return held
+
+
 class Database:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -149,3 +149,16 @@ def test_too_few_photos(config, tmp_path):
     (tmp_path / "up/0000.jpg").touch()
     with pytest.raises(UserError, match="至少 20 张"):
         Pipeline(config, None, lambda *_: None, threading.Event()).run(tmp_path / "up", tmp_path / "work", tmp_path / "out")
+
+
+def test_abandoned_uploads_free_their_place(client, config):
+    jobs = [client.post("/api/jobs").json()["id"] for _ in range(2)]
+    assert client.post("/api/jobs").status_code == 429
+    store = Store(config.data / "jobs.sqlite")
+    store._run("UPDATE jobs SET updated=updated-7200")
+    # 还在传的不算离开。
+    assert client.put(f"/api/jobs/{jobs[1]}/files/0", params={"name": "a.mp4"}, content=b"ok").status_code == 204
+    assert client.post("/api/jobs").status_code == 201
+    assert client.get(f"/api/jobs/{jobs[0]}").status_code == 404
+    assert not (config.data / "jobs" / jobs[0]).exists()
+    assert client.post(f"/api/jobs/{jobs[1]}/start").status_code == 200
