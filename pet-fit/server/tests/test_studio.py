@@ -18,8 +18,9 @@ from petfit.studio.app import create_app
 from petfit.studio.db import SCHEMA, VERSION, Database
 from petfit.studio.jobs import Processor
 from petfit.studio.measure import Measurer, estimates
-from petfit.studio.names import COATS, FURS
-from petfit.studio.outline import Outline, Outliner
+from petfit.studio.names import CHEST_RATIO, COATS, FURS
+from petfit.studio.outline import EYES, NECK, NOSE, TAIL, Outline, Outliner
+from petfit.studio.top import find_top, measure_top, share
 
 HEAD = {"x-petfit": "1"}
 POINTS = {"neckBase": (80, 20), "tailBase": (20, 20), "chestTop": (65, 20), "chestBottom": (65, 45), "neckTop": (85, 10), "neckBottom": (92, 24), "ground": (60, 75), "belly": (44, 40)}
@@ -605,3 +606,109 @@ def test_outliner_looks_closer_only_when_something_else_is_in_the_way():
     assert found.find(rgb) is portrait and len(asked) == 1
     found, asked = outliner([person], None)
     assert found.find(rgb) is None
+
+
+TOP = {"neckBase": (100, 40), "tailBase": (100, 140), "chestLeft": (76, 70), "chestRight": (124, 70)}
+
+
+def from_above(turn=0.0, **moved):
+    """头朝上的狗，背长 100，胸宽 48。turn 是整张照片转过的角度，moved 改关节的位置。"""
+    y, x = np.mgrid[:240, :240].astype(float)
+    c, s = np.cos(turn), np.sin(turn)
+    u, v = (x - 120) * c + (y - 120) * s, -(x - 120) * s + (y - 120) * c
+    mask = np.where(((np.abs(u) < 24) & (v > -52) & (v < 52)) | (np.hypot(u, v + 72) < 18), 255, 0).astype(np.uint8)
+    joints = np.zeros((17, 3))
+    # 脖子和尾根故意标偏，模型对俯拍照就是这样。
+    for i, (a, b) in {NECK: (-15, -50), TAIL: (12, 50), NOSE: moved.get("nose", (0, -90)), EYES[0]: moved.get("left", (-6, -76)), EYES[1]: (6, -76)}.items():
+        joints[i] = (120 + a * c - b * s, 120 + a * s + b * c, 0.9)
+    return mask, joints
+
+
+def test_top_photo_is_recognised_from_any_direction():
+    for turn in (0, 0.7, 2, 4):
+        assert share(find_top(*from_above(turn))) == pytest.approx(0.48, abs=0.02)
+    # 迎面拍的鼻子在眼睛和脖子之间；从侧面看两只眼睛叠在一起。
+    assert find_top(*from_above(nose=(0, -65))) is None and find_top(*from_above(left=(6, -76))) is None
+    # 从侧面看，腿让身体一段宽一段窄。
+    mask, joints = from_above()
+    mask[80:95, 120:200] = 255
+    assert find_top(mask, joints) is None
+    mask, joints = from_above()
+    joints[TAIL, 2] = 0.2
+    assert find_top(mask, joints) is None and measure_top(mask, joints) is None
+    # 身体被画面切掉，量不到边。
+    mask, joints = from_above()
+    joints[:, 0] -= 100
+    assert measure_top(mask[:, 100:], joints) is None
+
+
+def test_width_comes_from_top_photo_then_breed_then_species():
+    side = {"state": "done", "kind": "side", "result": {"raw": {"back": 60.0, "chest": 70.2, "waist": 60.0, "depth": 25.0}}}
+    above = {"state": "done", "kind": "side", "result": {"view": "top", "share": 0.4}}
+    fit = calibrate.Fit.default()
+
+    def chest(runs, ratio=None):
+        found = estimates(runs, {"back": [30]}, "dog", "short", fit, ratio=ratio)
+        return found["best"]["chest"], found["width"], found["best"].get("width")
+
+    plain, source, none = chest([side])
+    assert plain["outer"] == pytest.approx(35.1) and source["from"] == "species" and none is None
+    breed, source, _ = chest([side], 0.95)
+    assert breed["outer"] / plain["outer"] == pytest.approx(1.09, abs=0.01) and source == {"from": "breed", "ratio": 0.95, "odd": False}
+    # 俯拍：胸宽 = 0.4 × 背长 = 24，是胸深的 0.96 倍。
+    seen, source, width = chest([side, above], 0.6)
+    assert source["from"] == "top" and source["ratio"] == 0.96 and width["outer"] == 12
+    assert seen["outer"] / plain["outer"] > breed["outer"] / plain["outer"] and seen["sigma"] / seen["value"] < plain["sigma"] / plain["value"]
+    # 确认过的俯拍照优先；离谱的不用。
+    sure = {"state": "done", "kind": "side", "result": {"view": "top", "share": 0.3, "checked": True}}
+    assert chest([side, above, sure])[1]["ratio"] == 0.72
+    assert chest([side, {**above, "result": {"share": 0.69}}])[1] == {"from": "species", "ratio": 0.78, "odd": True}
+
+
+def test_same_chest_ratio_as_the_web_app():
+    text = (Path(__file__).parents[2] / "core/species.ts").read_text()
+    assert {name: float(re.search(rf"{name}: \{{ backLength.*?chestRatio: ([\d.]+)", text)[1]) for name in CHEST_RATIO} == CHEST_RATIO
+
+
+def test_top_photo_widens_the_chest_and_can_be_switched(client):
+    pet = add(client, species="dog", coat="short")
+    record = pet["records"][0]["id"]
+    put(client, record, picture())
+    media = put(client, record, picture((10, 200, 90)), "上面.jpg").json()["id"]
+    settle(client, pet["id"])
+    client.patch(f"/api/records/{record}", json={"measurements": {"back": [30]}})
+    path = f"/api/media/{media}/points"
+    assert client.put(path, json={"points": dots(TOP)}).status_code == 400
+    assert client.patch(f"/api/media/{media}", json={"view": "top"}).status_code == 204
+    settle(client, pet["id"])
+    narrow = {**TOP, "chestLeft": (99, 70), "chestRight": (101, 70)}
+    assert client.put(path, json={"points": dots(narrow)}).status_code == 400
+    before = client.get(f"/api/pets/{pet['id']}").json()["records"][0]["estimates"]
+    assert client.put(path, json={"points": dots(TOP)}).json()["share"] == 0.48
+    now = client.get(f"/api/pets/{pet['id']}").json()["records"][0]
+    assert now["estimates"]["width"]["from"] == "top" and now["estimates"]["best"]["chest"]["value"] > before["best"]["chest"]["value"]
+    # 又改回侧面照。
+    client.patch(f"/api/media/{media}", json={"view": "side"})
+    assert settle(client, pet["id"])["records"][0]["estimates"]["width"]["from"] == "species"
+
+
+def test_top_photo_is_not_used_to_judge_the_breed(make, monkeypatch):
+    mask, joints = from_above()
+
+    class Eyes:
+        def find(self, rgb):
+            return Outline(mask, joints)
+
+    monkeypatch.setattr(FakeProcessor, "outliner", lambda self: Eyes())
+    monkeypatch.setattr(FakeProcessor, "identify", lambda *_: pytest.fail("俯拍照不该拿来判断品种"))
+    with make() as client:
+        pet = add(client)
+        put(client, pet["records"][0]["id"], picture(size=(240, 240)))
+        run = settle(client, pet["id"])["records"][0]["runs"][0]
+        assert run["state"] == "done" and run["result"]["view"] == "top" and run["result"]["share"] == pytest.approx(0.48, abs=0.03) and "raw" not in run["result"]
+        # 用户说是俯拍的，姿势没那么标准也量；说是侧面的就不再当成俯拍。
+        joints[NOSE] = 0
+        record = pet["records"][0]["id"]
+        assert client.put(f"/api/records/{record}/media", params={"name": "旺财 俯拍.jpg"}, content=picture((9, 90, 200), (240, 240))).status_code == 201
+        runs = settle(client, pet["id"])["records"][0]["runs"]
+        assert [run["result"].get("view") for run in runs] == ["top", "top"]

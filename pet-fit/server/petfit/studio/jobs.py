@@ -22,6 +22,7 @@ from .measure import Measurer
 from .outline import CUTTER, POSER, Outliner
 from .recognise import MODEL, Recogniser, pack
 from .ruler import find_ruler, hide_ruler
+from .top import find_top, measure_top, measured
 
 log = logging.getLogger("petfit.studio")
 SIDE_FRAMES = 40
@@ -206,7 +207,7 @@ class Processor:
                 shots = grab(video, work / "frames", check_video(video), SIDE_FRAMES, 1280)
                 result = self.one_side(shots, media, work, folder, cancel, lambda share: self.db.report(run["id"], "cutout", 0.1 + 0.8 * share))
             if media["points"]:
-                result.update(self.from_points(json.loads(media["points"]), self.species(run["record"])))
+                result.update(self.from_points(json.loads(media["points"]), media["view"], self.species(run["record"])))
             return result
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -230,6 +231,14 @@ class Processor:
                 (work / f"{i}.mask").write_bytes((mask > 0).astype(np.uint8).tobytes())
                 masks[i] = mask
             report((done + 1) / len(picked))
+        # 俯拍照只用来量胸宽。从背上看不清品种，所以也不拿它判断。
+        seek = {"top": measure_top, "": find_top}.get(media["view"]) if media["kind"] == "photo" and joints.get(0) else None
+        top = seek(masks[0], np.array(joints[0])) if seek else None
+        if top or media["view"] == "top":
+            if masks:
+                Image.fromarray(masks[0]).save(folder / "mask.png")
+            with Image.open(folder / "image.jpg") as image:
+                return {"width": image.width, "height": image.height, **({"note": "", "top": top, **measured(top)} if top else {"note": "没能自动量出胸宽，请手动标点。", "view": "top"})}
         look = self.identify(shots, masks, media)
         species = self.species(media["record"])
         found = self.measurer.ask(kind="side", species=species, masks=[{"path": str(work / f"{i}.mask"), "width": m.shape[1], "height": m.shape[0], **({"joints": joints[i]} if joints else {})} for i, m in masks.items()]) if masks else []
@@ -274,10 +283,12 @@ class Processor:
                 self.redo(other)
         return {"look": pack(look)}
 
-    def from_points(self, marked: dict, species: str) -> dict[str, Any]:
+    def from_points(self, marked: dict, view: str, species: str) -> dict[str, Any]:
         """人工检查过的标点 → 比例。"""
         out: dict[str, Any] = {"note": "", "checked": True}
         points = marked["points"]
+        if view == "top":
+            return out | measured(points)
         card = [points.get("cardA"), points.get("cardB")]
         if all(card):
             out["card"] = float(np.hypot(card[0]["x"] - card[1]["x"], card[0]["y"] - card[1]["y"]))

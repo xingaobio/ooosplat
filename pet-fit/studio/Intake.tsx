@@ -75,6 +75,8 @@ export function Intake({ options, pets, onChanged }: { options: Options; pets: P
     {done && <ul className="note" role="status">{done.map(text => <li key={text}>{text}</li>)}</ul>}
     <section className="card"><h3>之后会自动完成</h3>
       <ol><li>{options.recognises ? "判断是猫还是狗、什么品种和毛型。没有把握时会请你选。" : "识别品种的模型还没有下载，物种和毛型先由你选。"}</li><li>抠图、标点、算身体比例，视频还会重建 3D 模型。</li><li>扣掉毛厚，算出尺寸，推荐胸背和衣服尺码。</li></ol></section>
+    <section className="card"><h3>每只最好拍两张</h3>
+      <ul className="dots"><li><b>正侧面</b>：站直，四条腿都看得见，镜头和身体一样高。</li><li><b>从背上往下</b>：站在它身边，手机举高、放平，正对背部，头和尾巴都拍进去。文件名里带“俯拍”就一定按俯拍处理，不带会自动判断。用来量胸宽，法斗、巴哥这类胸宽的尤其需要。</li></ul></section>
     <section className="card"><h3>照片看不出真实大小，还需要下面任意一样</h3>
       <ul className="dots"><li><b>比例标记</b>：<a href="api/ruler.pdf" target="_blank" rel="noreferrer">打印这张纸</a>，剪下来贴在硬纸板上，拍照时放在身体旁边、正对镜头。打印时选“实际大小”，纸上的线应该正好 10 厘米。之后什么都不用填。</li><li><b>软尺胸围</b>：选码最准，尤其是长毛的。</li><li><b>软尺背长</b>：颈根到尾根。</li></ul></section>
   </article>;

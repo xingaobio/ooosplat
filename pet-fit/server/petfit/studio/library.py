@@ -10,10 +10,10 @@ from typing import Any
 
 from ..pipeline import UserError
 from . import sizing
-from .breeds import find, volume
+from .breeds import find, ratio, volume
 from .calibrate import Fit, Sample, describe, evaluate, train, ENOUGH_PETS, MIN_PETS
 from .db import Database, new_id
-from .measure import estimates, mean, outer_sizes, warnings
+from .measure import Width, estimates, mean, outer_sizes, warnings
 from .names import COATS, DIMENSIONS, FURS, SEXES, SPECIES
 from .recognise import judge, settle, unpack
 
@@ -195,13 +195,13 @@ class Library:
 
     def record(self, row: dict, pet: dict, fit: Fit, charts: list[dict]) -> dict[str, Any]:
         tape, runs = self.db.measurements(row["id"]), self.db.runs(row["id"])
-        media = self.db.all("SELECT id, kind, name, bytes, points, created FROM media WHERE record=? ORDER BY created", row["id"])
+        media = self.db.all("SELECT id, kind, name, bytes, points, view, created FROM media WHERE record=? ORDER BY created", row["id"])
         for item in media:
             item["points"] = json.loads(item["points"]) if item["points"] else None
         for run in runs:
             run["result"].pop("look", None)
         bulk = volume(pet["breed"], pet["species"], pet["coat"]) * FURS[row["fur"]][1]
-        found = estimates(runs, tape, pet["species"], pet["coat"], fit, bulk)
+        found = estimates(runs, tape, pet["species"], pet["coat"], fit, bulk, ratio(pet["breed"], pet["species"], pet["coat"]))
         # 软尺量过的用软尺，没量的用估算。
         known = {name: (fmean(tape[name]), 0.0) if tape.get(name) else (found["best"][name]["value"], found["best"][name]["sigma"]) for name in ("chest", "neck", "back") if tape.get(name) or name in found["best"]}
         sizes = sizing.recommend(charts, known, fit.loft(pet["species"], pet["coat"]) * bulk)
@@ -215,7 +215,7 @@ class Library:
             runs.setdefault(run["record"], []).append(run)
         for row in self.db.all("SELECT records.id, pets.id pet, code, species, breed, coat, fur FROM records JOIN pets ON pets.id=records.pet WHERE include=1 ORDER BY code, date"):
             tape = self.db.measurements(row["id"])
-            outer, _ = outer_sizes(runs.get(row["id"], []), tape, checked=True)
+            outer, _ = outer_sizes(runs.get(row["id"], []), tape, checked=True, width=Width(row["species"], ratio(row["breed"], row["species"], row["coat"])))
             for method, dims in outer.items():
                 for name, value in dims.items():
                     if name in tape:

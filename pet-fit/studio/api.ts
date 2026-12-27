@@ -16,11 +16,11 @@ interface Known { guess: Guess | Record<string, never>; auto: AutoField[]; unsur
 export interface SizeAdvice { kind: "harness" | "clothes"; product: string; size: string | null; range: [string | null, string | null] | null; notes: string[] }
 export interface PetSummary extends PetFields, Known { sizes: SizeAdvice[]; id: string; updated: number; photos: number; videos: number; cover: string | null; taped: number; busy: boolean; waiting: boolean; failed: boolean; measured: boolean; unchecked: boolean }
 export type Marks = Record<string, Point>;
-export interface RunResult { width?: number; height?: number; note?: string; auto?: Landmarks; raw?: Raw; checked?: boolean; model?: string; rotation?: [number, number, number, number]; coverage?: number }
+export interface RunResult { width?: number; height?: number; note?: string; auto?: Landmarks; raw?: Raw; checked?: boolean; /** 从背上往下拍的照片，只量胸宽 */ view?: "top"; top?: Marks; /** 胸宽 ÷ 背长 */ share?: number; model?: string; rotation?: [number, number, number, number]; coverage?: number }
 export interface Run { id: string; media: string | null; kind: "side" | "scan"; state: "queued" | "running" | "done" | "failed"; stage: string; progress: number; error: string; result: RunResult }
-export interface Media { id: string; kind: "photo" | "video"; name: string; bytes: number; points: { points: Marks } | null }
+export interface Media { id: string; kind: "photo" | "video"; name: string; bytes: number; points: { points: Marks } | null; view: "" | "side" | "top" }
 export interface Estimate { method: Method; outer: number; value: number; sigma: number }
-export interface PetRecord { id: string; date: string; weight: number | null; notes: string; fur: string; sizes: SizeAdvice[]; include: boolean; measurements: Record<string, number[]>; media: Media[]; runs: Run[]; warnings: string[]; estimates: { methods: Record<string, Partial<Record<Method, Estimate>>>; best: Record<string, Estimate>; scale: Partial<Record<Method, "back" | "height" | "chest" | "card" | "ruler" | "photo">>; checked: boolean } }
+export interface PetRecord { id: string; date: string; weight: number | null; notes: string; fur: string; sizes: SizeAdvice[]; include: boolean; measurements: Record<string, number[]>; media: Media[]; runs: Run[]; warnings: string[]; estimates: { methods: Record<string, Partial<Record<Method, Estimate>>>; best: Record<string, Estimate>; scale: Partial<Record<Method, "back" | "height" | "chest" | "card" | "ruler" | "photo">>; /** 胸宽的依据，ratio 是胸宽 ÷ 胸深 */ width: { from: "top" | "breed" | "species"; ratio: number }; checked: boolean } }
 export interface Pet extends PetFields, Known { id: string; ownCharts: boolean; records: PetRecord[] }
 interface Errors { mae: number; bias: number }
 export interface Calibration {
@@ -56,10 +56,10 @@ export async function call<T>(path: string, method = "GET", body?: unknown): Pro
 export const fileUrl = (id: string, name: string, version: string | number = "") => `api/files/${id}/${name}${version === "" ? "" : `?v=${version}`}`;
 
 /** fetch 没有上传进度，所以用 XHR。 */
-export function upload(record: string, file: File, onBytes: (loaded: number) => void): Promise<{ id: string; duplicate: boolean }> {
+export function upload(record: string, file: File, onBytes: (loaded: number) => void, view = ""): Promise<{ id: string; duplicate: boolean }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", `api/records/${record}/media?name=${encodeURIComponent(file.name)}`);
+    xhr.open("PUT", `api/records/${record}/media?name=${encodeURIComponent(file.name)}&view=${view}`);
     xhr.setRequestHeader("x-petfit", "1");
     xhr.upload.onprogress = event => onBytes(event.loaded);
     xhr.onload = () => xhr.status < 300 ? resolve(JSON.parse(xhr.responseText)) : reject(failed(xhr.responseText, xhr.status));
@@ -69,19 +69,20 @@ export function upload(record: string, file: File, onBytes: (loaded: number) => 
 }
 
 const VIDEO = /\.(mp4|mov|m4v|webm)$/i;
-export const ACCEPT = ".jpg,.jpeg,.png,.webp,.heic,.heif,.mp4,.mov,.m4v,.webm";
+export const PHOTOS = ".jpg,.jpeg,.png,.webp,.heic,.heif";
+export const ACCEPT = `${PHOTOS},.mp4,.mov,.m4v,.webm`;
 export const accepted = (name: string) => ACCEPT.split(",").some(end => name.toLowerCase().endsWith(end));
 
 export interface Sending { done: number; total: number; share: number; name: string }
 
 /** 逐个上传。一个失败不影响其他的，最后一起说明。 */
-export async function uploadAll(record: string, files: File[], onChange: (sending: Sending) => void): Promise<string[]> {
+export async function uploadAll(record: string, files: File[], onChange: (sending: Sending) => void, view = ""): Promise<string[]> {
   const total = files.reduce((sum, file) => sum + file.size, 0) || 1, problems: string[] = [];
   let sent = 0;
   for (const [done, file] of files.entries()) {
     onChange({ done, total: files.length, share: sent / total, name: file.name });
     try {
-      const { duplicate } = await upload(record, file, loaded => onChange({ done, total: files.length, share: (sent + loaded) / total, name: file.name }));
+      const { duplicate } = await upload(record, file, loaded => onChange({ done, total: files.length, share: (sent + loaded) / total, name: file.name }), view);
       if (duplicate) problems.push(`${file.name}：已经传过，没有重复保存。`);
     } catch (error) { problems.push(`${file.name}：${(error as Error).message}`); }
     sent += file.size;

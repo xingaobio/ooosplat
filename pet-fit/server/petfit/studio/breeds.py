@@ -1,4 +1,6 @@
-"""品种表：毛型、毛量和常见胸围。目录在 pet-fit/reference/breeds.csv，除胸围外都是判断值。"""
+"""品种表：毛型、毛量和常见胸围。目录在 pet-fit/reference/breeds.csv，除胸围外都是判断值。
+
+ratio 是胸宽 ÷ 胸深，没有填的按物种的一般比例算。宽窄的方向参考过公开的 CT 测量，数值是判断。"""
 from __future__ import annotations
 
 import csv
@@ -21,6 +23,7 @@ class Breed:
     volume: float
     chest: tuple[float, float] | None
     prompt: str
+    ratio: float | None = None
 
     @property
     def base(self) -> str:
@@ -30,7 +33,7 @@ class Breed:
 @cache
 def breeds(path: Path = TABLE) -> tuple[Breed, ...]:
     with path.open(encoding="utf-8", newline="") as file:
-        return tuple(Breed(row["name"], row["species"], row["coat"], float(row["volume"]), (float(row["chest_low"]), float(row["chest_high"])) if row["chest_low"] else None, row["prompt"]) for row in csv.DictReader(file))
+        return tuple(Breed(row["name"], row["species"], row["coat"], float(row["volume"]), (float(row["chest_low"]), float(row["chest_high"])) if row["chest_low"] else None, row["prompt"], float(row["ratio"]) if row["ratio"] else None) for row in csv.DictReader(file))
 
 
 def find(text: str, species: str, coat: str) -> Breed | None:
@@ -47,3 +50,9 @@ def find(text: str, species: str, coat: str) -> Breed | None:
 def volume(text: str, species: str, coat: str) -> float:
     found = find(text, species, coat)
     return found.volume if found else 1.0
+
+
+def ratio(text: str, species: str, coat: str) -> float | None:
+    """胸宽 ÷ 胸深。这个品种没有特别说明时返回 None。"""
+    found = find(text, species, coat)
+    return found.ratio if found else None

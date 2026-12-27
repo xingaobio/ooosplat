@@ -8,7 +8,7 @@ import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -18,7 +18,7 @@ from starlette.background import BackgroundTask
 
 from ..config import Config
 from ..pipeline import UserError
-from . import exchange, references, sizing
+from . import exchange, references, sizing, top
 from .breeds import breeds
 from .db import Database, new_id
 from .files import PHOTOS, VIDEOS, Files, check_video, grab, open_photo, save_photo, save_thumb
@@ -35,6 +35,7 @@ COOKIE = "petfit-studio"
 SERVED = {"image.jpg", "thumb.jpg", "mask.png", "model.sog", "model.ply"}
 POINTS = {"neckBase", "tailBase", "chestTop", "chestBottom", "neckTop", "neckBottom", "ground"}
 OPTIONAL = {"belly", "cardA", "cardB"}
+TOP_POINTS = set(top.POINTS)
 
 
 def create_app(config: Config, script: Path, web: Path, processor_type: type[Processor] = Processor) -> FastAPI:
@@ -173,12 +174,16 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
 
     # 素材 -----------------------------------------------------------------
     @app.put("/api/records/{id}/media", dependencies=guard, status_code=201)
-    async def upload(id: str, name: str, request: Request) -> dict:
+    async def upload(id: str, name: str, request: Request, view: Literal["", "side", "top"] = "") -> dict:
         find("records", id)
         suffix = Path(name).suffix.lower()
         kind = "photo" if suffix in PHOTOS else "video" if suffix in VIDEOS else None
         if not kind:
             raise HTTPException(415, "只支持 JPG、PNG、WebP、HEIC 照片和 MP4、MOV、WebM 视频")
+        if kind == "video":
+            view = ""
+        elif not view and "俯拍" in name:
+            view = "top"
         media, digest, size = new_id(), hashlib.sha256(), 0
         # 后缀来自固定的列表，文件名由服务决定。
         part = files.temporary(f"{media}{suffix}")
@@ -192,15 +197,15 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
                     file.write(chunk)
             if not size:
                 raise HTTPException(400, "文件是空的")
-            return await run_in_threadpool(store, id, media, kind, Path(name).name[:200], suffix, digest.hexdigest(), size, part)
+            return await run_in_threadpool(store, id, media, kind, Path(name).name[:200], view, suffix, digest.hexdigest(), size, part)
         finally:
             part.unlink(missing_ok=True)
 
-    def store(record: str, id: str, kind: str, name: str, suffix: str, sha256: str, size: int, part: Path) -> dict:
+    def store(record: str, id: str, kind: str, name: str, view: str, suffix: str, sha256: str, size: int, part: Path) -> dict:
         twin = db.one("SELECT id FROM media WHERE record=? AND sha256=?", record, sha256)
         if twin:
             return {"id": twin["id"], "duplicate": True}
-        row = {"id": id, "record": record, "kind": kind, "name": name, "suffix": suffix, "sha256": sha256, "bytes": size, "created": time.time()}
+        row = {"id": id, "record": record, "kind": kind, "name": name, "view": view, "suffix": suffix, "sha256": sha256, "bytes": size, "created": time.time()}
         folder = files.derived(id)
         try:
             if kind == "photo":
@@ -245,6 +250,16 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
             raise HTTPException(404, "还没有这个文件")
         return FileResponse(path, headers={"cache-control": "private, no-cache", "x-content-type-options": "nosniff"})
 
+    @app.patch("/api/media/{id}", dependencies=guard, status_code=204)
+    def turn(id: str, view: Literal["side", "top"] = Body(embed=True)) -> None:
+        """平台认错了拍摄方向时由人来定，再按新的方向重新识别。"""
+        media = find("media", id)
+        if media["kind"] != "photo":
+            raise UserError("只有照片可以改拍摄方向。")
+        db.change("media", id, view=view, points=None)
+        processor.redo(find("media", id))
+        touch(media["record"])
+
     @app.put("/api/media/{id}/points", dependencies=guard)
     def mark(id: str, points: dict = Body(embed=True)) -> dict:
         """保存人工检查过的标点。自动标点原样保留，两者的差别以后可以用来训练标点模型。"""
@@ -252,22 +267,26 @@ def create_app(config: Config, script: Path, web: Path, processor_type: type[Pro
         run = db.one("SELECT * FROM runs WHERE media=? AND kind='side' ORDER BY created DESC LIMIT 1", id)
         if not run or run["state"] not in ("done", "failed") or not (files.derived(id) / "image.jpg").exists():
             raise HTTPException(409, "还在处理，请稍等")
+        view = media["view"] or json.loads(run["result"]).get("view", "side")
+        needed, allowed = (TOP_POINTS, TOP_POINTS) if view == "top" else (POINTS, POINTS | OPTIONAL)
         try:
-            clean = {name: {"x": float(p["x"]), "y": float(p["y"])} for name, p in points.items() if name in POINTS | OPTIONAL and p}
+            clean = {name: {"x": float(p["x"]), "y": float(p["y"])} for name, p in points.items() if name in allowed and p}
         except (KeyError, TypeError, ValueError):
             raise UserError("标点格式不对。") from None
-        if not POINTS <= clean.keys():
+        if not needed <= clean.keys():
             raise UserError("还有点没有标完。")
         if ("cardA" in clean) != ("cardB" in clean):
             raise UserError("卡片要标长边的两端。")
         if not all(0 <= v < 1e5 for p in clean.values() for v in p.values()):
             raise UserError("标点超出了画面。")
         marked = {"points": clean, "saved": time.time()}
-        result = {k: v for k, v in json.loads(run["result"]).items() if k not in ("raw", "card")} | processor.from_points(marked, processor.species(media["record"]))
-        if min(result["raw"].get(name) or 0 for name in ("back", "height", "chest", "neck")) <= 0:
+        result = {k: v for k, v in json.loads(run["result"]).items() if k not in ("raw", "card", "view", "share")} | processor.from_points(marked, view, processor.species(media["record"]))
+        if view == "top" and not top.WIDE[0] <= result["share"] <= top.WIDE[1]:
+            raise UserError("标点的位置不对。胸部两侧要点在身体的左右边缘，颈根和尾根要在背的两头。")
+        if view == "side" and min(result["raw"].get(name) or 0 for name in ("back", "height", "chest", "neck")) <= 0:
             raise UserError("标点的位置不对，请检查上下和前后有没有点反。")
         with db.transaction():
-            db.change("media", id, points=json.dumps(marked))
+            db.change("media", id, points=json.dumps(marked), view=view)
             db.change("runs", run["id"], state="done", error="", result=json.dumps(result, ensure_ascii=False))
         library.refresh_fit()
         return {k: v for k, v in result.items() if k != "look"}

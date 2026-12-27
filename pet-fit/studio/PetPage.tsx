@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ACCEPT, accepted, average, call, fileUrl, parseNumbers, uploadAll, type Guess, type Media, type Options, type Pet, type PetFields, type PetRecord, type Run, type Sending } from "./api";
+import { ACCEPT, PHOTOS, accepted, average, call, fileUrl, parseNumbers, uploadAll, type Guess, type Media, type Options, type Pet, type PetFields, type PetRecord, type Run, type Sending } from "./api";
 import { Choice } from "./App";
 import { Marker } from "./Marker";
 import { ModelView } from "./ModelView";
@@ -84,7 +84,7 @@ function RecordView({ pet, record, options, only, act, refresh }: RecordProps) {
       <div className="stack"><Advice pet={pet} record={record} />
       <section className="card">
         <h3>尺寸</h3>
-        <Sizes {...{ record, options, act }} />
+        <Sizes {...{ pet, record, options, act }} />
         <div className="meta">
           <label>采集日期<input type="date" defaultValue={record.date} onBlur={event => { if (event.target.value && event.target.value !== record.date) void act(path, "PATCH", { date: event.target.value }); }} /></label>
           <label>体重（公斤）<input inputMode="decimal" defaultValue={record.weight ?? ""} onBlur={event => { const text = event.target.value.trim(); if (text !== String(record.weight ?? "")) void act(path, "PATCH", { weight: text || null }); }} /></label>
@@ -113,21 +113,22 @@ const latest = (runs: Run[], match: (run: Run) => boolean) => runs.filter(match)
 
 function Uploader({ record, options, onDone }: { record: string; options: Options; onDone: () => Promise<void> }) {
   const [sending, setSending] = useState<Sending>(), [problems, setProblems] = useState<string[]>([]), [over, setOver] = useState(false);
-  const send = async (list: FileList | null) => {
+  const send = async (list: FileList | null, view = "") => {
     const files = [...list ?? []];
     if (!files.length || sending) return;
     const good = files.filter(file => accepted(file.name) && file.size <= options.maxFileBytes);
     const skipped = files.filter(file => !good.includes(file)).map(file => `${file.name}：${accepted(file.name) ? "文件太大" : "不支持这种格式"}。`);
     setProblems([]);
-    const found = await uploadAll(record, good, setSending);
+    const found = await uploadAll(record, good, setSending, view);
     setSending(undefined); setProblems([...skipped, ...found]);
     await onDone();
   };
   return <>
     <label className="drop" data-over={over} onDragOver={event => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={event => { event.preventDefault(); setOver(false); void send(event.dataTransfer.files); }}>
-      {sending ? <>正在上传 {sending.done + 1} / {sending.total}：{sending.name}<progress value={sending.share} /></> : <><b>选择或拖入照片、视频</b><small>正侧面照片最有用。视频请绕着拍一圈，20 到 60 秒。</small></>}
+      {sending ? <>正在上传 {sending.done + 1} / {sending.total}：{sending.name}<progress value={sending.share} /></> : <><b>选择或拖入照片、视频</b><small>正侧面拍一张，再从背上往下拍一张量胸宽。视频请绕着拍一圈，20 到 60 秒。</small></>}
       <input type="file" multiple accept={ACCEPT} disabled={Boolean(sending)} onChange={event => { void send(event.target.files); event.target.value = ""; }} />
     </label>
+    <div className="row"><label className="button">传俯拍照，量胸宽<input type="file" multiple accept={PHOTOS} disabled={Boolean(sending)} onChange={event => { void send(event.target.files, "top"); event.target.value = ""; }} /></label></div>
     {problems.length > 0 && <ul className="note" role="status">{problems.map(text => <li key={text}>{text}</li>)}</ul>}
   </>;
 }
@@ -139,12 +140,12 @@ function MediaList({ sides, record, options, act, onMark }: { sides: { media: Me
   return <>
     <ul className="media">{sides.map(({ media, run }) => {
       const scan = latest(record.runs, item => item.kind === "scan" && item.media === media.id), result = run?.result, ready = run?.state === "done" && result?.width;
-      const state = !run || run.state === "queued" ? options.missing.side.length ? `等待安装：${options.missing.side.join("、")}` : "排队中" : run.state === "running" ? "正在识别" : run.state === "failed" ? run.error : result?.checked ? "标点已确认" : result?.raw ? "已自动标点" : result?.note;
+      const state = !run || run.state === "queued" ? options.missing.side.length ? `等待安装：${options.missing.side.join("、")}` : "排队中" : run.state === "running" ? "正在识别" : run.state === "failed" ? run.error : result?.view === "top" ? result.share ? `俯拍照，用来量胸宽${result.checked ? "，标点已确认" : ""}` : "俯拍照，请标出胸宽" : result?.checked ? "标点已确认" : result?.raw ? "已自动标点" : result?.note;
       return <li key={media.id}>
         <button className="thumb" disabled={!ready} onClick={() => onMark(media.id)} aria-label={`检查 ${media.name} 的标点`}><img src={fileUrl(media.id, "thumb.jpg", run?.id)} alt="" loading="lazy" />{media.kind === "video" && <i>视频</i>}</button>
         <div><b title={media.name}>{media.name}</b><p>{state}</p>{scan && <p>{scanText(scan)}</p>}
           <div className="row">
-            {ready && <button onClick={() => onMark(media.id)}>{result?.checked ? "查看标点" : result?.raw ? "检查标点" : "手动标点"}</button>}
+            {ready && <button onClick={() => onMark(media.id)}>{result?.checked ? "查看标点" : result?.raw || result?.share ? "检查标点" : "手动标点"}</button>}
             {(run?.state === "failed" || scan?.state === "failed") && <button onClick={() => void act(`media/${media.id}/redo`, "POST")}>重试</button>}
             {removing === media.id ? <><button className="danger" onClick={() => void act(`media/${media.id}`, "DELETE")}>确定删除</button><button onClick={() => setRemoving(undefined)}>不删</button></> : <><a className="button" href={`api/media/${media.id}/original`}>原文件</a><button onClick={() => setRemoving(media.id)}>删除</button></>}
           </div>
@@ -155,11 +156,18 @@ function MediaList({ sides, record, options, act, onMark }: { sides: { media: Me
   </>;
 }
 
-function Sizes({ record, options, act }: { record: PetRecord; options: Options; act: RecordProps["act"] }) {
+/** 胸围是由胸深和胸宽算的，侧面照只看得见胸深。 */
+function WidthNote({ width: { from, ratio }, breed }: { width: PetRecord["estimates"]["width"]; breed: string }) {
+  if (from === "top") return <p className="dim">胸宽是从俯拍照量的，是胸深的 {ratio.toFixed(2)} 倍。</p>;
+  return <p className="note">{from === "breed" ? `胸宽按${breed}的一般体型估，是胸深的 ${ratio.toFixed(2)} 倍。` : `胸宽按一般体型估，是胸深的 ${ratio.toFixed(2)} 倍。胸特别宽或特别窄的，胸围会不准。`}让它站直，从背的正上方往下拍一张，用“传俯拍照”传上来就能量出胸宽。</p>;
+}
+
+function Sizes({ pet, record, options, act }: { pet: Pet; record: PetRecord; options: Options; act: RecordProps["act"] }) {
   const { estimates, measurements, warnings } = record, scales: string[] = Object.values(estimates.scale), hasRaw = record.runs.some(run => run.result.raw);
   return <>
     {hasRaw && !scales.length && <p className="note">比例已经算好，还差一个真实长度。用软尺量<b>胸围</b>或<b>背长</b>，填一个就行，其他尺寸会立刻算出来。下次拍照时放一张<a href="api/ruler.pdf" target="_blank" rel="noreferrer">比例标记</a>，就不用量了。</p>}
     {scales.includes("ruler") && <p className="dim">真实大小来自照片里的比例标记。</p>}
+    {hasRaw && !measurements.chest?.length && estimates.best.chest?.method !== "scan" && <WidthNote width={estimates.width} breed={pet.breed} />}
     <table className="sizes"><thead><tr><th>部位</th><th>软尺（厘米）</th><th>估算</th><th>相差</th></tr></thead>
       <tbody>{options.dimensions.map(dimension => {
         const tape = average(measurements[dimension.name]), found = estimates.best[dimension.name], base = scales.includes(dimension.name);

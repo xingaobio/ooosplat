@@ -19,6 +19,7 @@ CUT_SIZE, POSE_SIZE = 512, 256
 MEAN, STD = np.array([123.675, 116.28, 103.53], np.float32), np.array([58.395, 57.12, 57.375], np.float32)
 # 关节顺序同 core/silhouette.ts 的 JOINTS。
 NECK, TAIL, LEFT_SHOULDER, RIGHT_SHOULDER, LEFT_HIP, RIGHT_HIP = 3, 4, 5, 8, 11, 14
+EYES, NOSE = [0, 1], 2
 TRUNK = [NECK, TAIL, LEFT_SHOULDER, RIGHT_SHOULDER, LEFT_HIP, RIGHT_HIP]
 # 平均把握低于它，画面里多半没有完整的猫狗。
 SURE = 0.6

@@ -40,6 +40,8 @@ NECK_FUR = 0.881
 FURS = {"normal": ("正常", 1.0), "winter": ("冬毛", 1.15), "summer": ("夏毛", 0.85), "clipped": ("刚修短", 0.3)}
 METHODS = {"photo": "照片", "scan": "3D 扫描"}
 CARD_CM = 8.56
+# 不知道品种、也没有俯拍照时的胸宽 ÷ 胸深。与 core/species.ts 相同，由测试保证。
+CHEST_RATIO = {"dog": 0.78, "cat": 0.84}
 
 
 def loft_start(species: str, coat: str) -> tuple[float, float]:

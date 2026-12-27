@@ -42,17 +42,18 @@ export function ModelView({ pet, record }: { pet: Pet; record: PetRecord }) {
   // 轮询会不断换新的对象，内容没变就不重建模型。
   const known = JSON.stringify(Object.fromEntries(Object.keys(FIELDS).map(name => [name, average(record.measurements[name]) ?? record.estimates.best[name]?.value])));
   const sideKey = side && `${side.media.id}/${side.run.id}/${JSON.stringify(side.media.points)}`;
+  const ratio = record.estimates.width.ratio;
   const body = useMemo<BodyParams | undefined>(() => {
     const sizes = JSON.parse(known) as Partial<Record<keyof typeof FIELDS, number>>, template = TEMPLATES[pet.species];
     const reference = (Object.keys(FIELDS) as (keyof typeof FIELDS)[]).find(name => sizes[name]);
     if (!reference) return undefined;
-    const scale = sizes[reference]! / template[FIELDS[reference]], out = { ...template };
+    const scale = sizes[reference]! / template[FIELDS[reference]], out = { ...template, chestRatio: ratio };
     for (const key of ["backLength", "chestGirth", "neckGirth", "waistGirth", "height", "legGirth"] as const) out[key] *= scale;
     for (const [name, key] of Object.entries(FIELDS)) if (sizes[name as keyof typeof FIELDS]) out[key] = sizes[name as keyof typeof FIELDS]!;
     if (side) try { out.neckAngle = shapeFromPhoto(out, edited(side.media, side.run), side.run.result.auto?.ground ?? 0, 1).neckAngle; } catch { /* 用模板的角度 */ }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [known, sideKey, pet.species]);
+  }, [known, sideKey, pet.species, ratio]);
   const shown = Boolean(body);
 
   useEffect(() => {

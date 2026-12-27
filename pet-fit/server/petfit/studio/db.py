@@ -51,7 +51,12 @@ ALTER TABLE pets ADD COLUMN auto TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE records ADD COLUMN fur TEXT NOT NULL DEFAULT 'normal';
 CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
-STEPS = (SCHEMA, REFS, AUTO)
+# 第 4 版：照片是正侧面 side 还是从背上往下拍的 top，空的由平台判断。
+VIEW = """
+ALTER TABLE media ADD COLUMN view TEXT NOT NULL DEFAULT '';
+UPDATE media SET view='side' WHERE points IS NOT NULL;
+"""
+STEPS = (SCHEMA, REFS, AUTO, VIEW)
 VERSION = len(STEPS)
 
 

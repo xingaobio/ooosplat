@@ -1,127 +1,127 @@
-name,species,coat,volume,chest_low,chest_high,prompt,note
-拉布拉多,dog,short,1.5,71,91,Labrador Retriever,短而密，有底毛
-法国斗牛犬,dog,short,1,50,66,French Bulldog,
-巴哥犬,dog,short,1.2,45,60,Pug,
-比格犬,dog,short,1.2,45,60,Beagle,
-吉娃娃（短毛）,dog,short,0.8,23,40,short-haired Chihuahua,
-吉娃娃（长毛）,dog,long,0.4,23,40,long-haired Chihuahua,体型小，毛较薄
-腊肠犬（短毛）,dog,short,1,30,60,short-haired Dachshund,有毛长实测
-腊肠犬（长毛）,dog,long,0.6,30,60,long-haired Dachshund,毛长实测约 4.5–5.2 cm，比金毛贴身
-迷你杜宾,dog,short,0.7,30,45,Miniature Pinscher,
-杜宾,dog,short,0.7,,,Doberman Pinscher,
-波士顿梗,dog,short,0.8,40,53,Boston Terrier,
-杰克罗素梗（短毛）,dog,short,1,40,55,Jack Russell Terrier,
-惠比特犬,dog,short,0.6,45,60,Whippet,
-斑点狗,dog,short,0.9,66,81,Dalmatian,
-柴犬,dog,double,0.8,43,56,Shiba Inu,
-柯基,dog,double,0.8,45,71,Welsh Corgi,两处来源差别较大
-哈士奇,dog,double,1.1,61,81,Siberian Husky,
-阿拉斯加,dog,double,1.5,,,Alaskan Malamute,
-萨摩耶,dog,double,1.7,,,Samoyed,毛直立，很蓬
-博美,dog,double,1.3,25,40,Pomeranian,毛直立，很蓬
-德国牧羊犬,dog,double,1,,,German Shepherd,有近似犬的毛长实测
-边境牧羊犬,dog,double,1.2,55,65,Border Collie,
-澳大利亚牧羊犬,dog,double,1.2,55,70,Australian Shepherd,
-秋田犬,dog,double,1.2,,,Akita,
-松狮,dog,double,1.8,,,Chow Chow,毛直立，很蓬
-田园犬／混种（中等毛）,dog,double,0.6,,,mixed-breed dog with a medium coat,不确定时先选这个
-金毛,dog,long,0.7,71,91,Golden Retriever,毛多数贴伏，不如喜乐蒂蓬
-喜乐蒂,dog,long,1,50,60,Shetland Sheepdog,
-骑士查理王猎犬,dog,long,0.5,40,50,Cavalier King Charles Spaniel,
-可卡犬,dog,long,0.6,50,60,Cocker Spaniel,
-蝴蝶犬,dog,long,0.5,30,40,Papillon,
-京巴,dog,long,0.8,40,50,Pekingese,
-西施犬,dog,long,0.5,36,50,Shih Tzu,多数会修剪
-约克夏,dog,long,0.3,25,40,Yorkshire Terrier,丝状毛，贴身
-马尔济斯,dog,long,0.4,30,40,Maltese dog,丝状毛，贴身
-泰迪／玩具贵宾,dog,curly,0.8,30,40,Toy Poodle,按日常修剪长度
-标准贵宾,dog,curly,1,,,Standard Poodle,
-比熊,dog,curly,1.2,40,50,Bichon Frise,
-迷你雪纳瑞,dog,curly,0.5,38,55,Miniature Schnauzer,硬毛，暂归卷毛
-西高地,dog,curly,0.7,40,55,West Highland White Terrier,硬毛，暂归卷毛
-家猫／狸花（短毛）,cat,short,1,,,domestic short-haired cat,
-英国短毛猫,cat,short,1.4,,,British Shorthair cat,毛密而立
-美国短毛猫,cat,short,1.1,,,American Shorthair cat,
-暹罗猫,cat,short,0.5,,,Siamese cat,毛短而贴身
-孟加拉猫,cat,short,0.7,,,Bengal cat,
-异国短毛猫,cat,short,1.5,,,Exotic Shorthair cat,
-斯芬克斯猫,cat,short,0,,,hairless Sphynx cat,几乎无毛
-布偶猫,cat,long,1,,,Ragdoll cat,
-缅因猫,cat,long,1.2,,,Maine Coon cat,
-波斯猫,cat,long,1.6,,,Persian cat,
-西伯利亚猫,cat,long,1.3,,,Siberian cat,
-土耳其安哥拉猫,cat,long,0.6,,,Turkish Angora cat,有毛长实测，约 2.7 cm
-阿比西尼亚猫,cat,short,1,,,Abyssinian cat,毛量没有依据，先按标准毛量算
-伯曼猫,cat,long,1,,,Birman cat,毛量没有依据，先按标准毛量算
-孟买猫,cat,short,1,,,Bombay cat,毛量没有依据，先按标准毛量算
-埃及猫,cat,short,1,,,Egyptian Mau cat,毛量没有依据，先按标准毛量算
-俄罗斯蓝猫,cat,short,1,,,Russian Blue cat,毛量没有依据，先按标准毛量算
-苏格兰折耳猫,cat,short,1,,,Scottish Fold cat,毛量没有依据，先按标准毛量算
-德文卷毛猫,cat,short,1,,,Devon Rex cat,毛量没有依据，先按标准毛量算
-挪威森林猫,cat,long,1,,,Norwegian Forest cat,毛量没有依据，先按标准毛量算
-曼基康猫（短腿）,cat,short,1,,,short-legged Munchkin cat,毛量没有依据，先按标准毛量算
-家猫（长毛）,cat,long,1,,,domestic long-haired cat,毛量没有依据，先按标准毛量算
-阿富汗猎犬,dog,long,1,,,Afghan Hound,毛量没有依据，先按标准毛量算
-万能梗,dog,curly,1,,,Airedale Terrier,毛量没有依据，先按标准毛量算
-美国斗牛犬,dog,short,1,,,American Bulldog,毛量没有依据，先按标准毛量算
-比特犬,dog,short,1,,,American Pit Bull Terrier,毛量没有依据，先按标准毛量算
-斯塔福郡斗牛梗,dog,short,1,,,Staffordshire Bull Terrier,毛量没有依据，先按标准毛量算
-英国斗牛犬,dog,short,1,,,English Bulldog,毛量没有依据，先按标准毛量算
-牛头梗,dog,short,1,,,Bull Terrier,毛量没有依据，先按标准毛量算
-澳洲梗,dog,double,1,,,Australian Terrier,毛量没有依据，先按标准毛量算
-巴仙吉犬,dog,short,1,,,Basenji,毛量没有依据，先按标准毛量算
-巴吉度猎犬,dog,short,1,,,Basset Hound,毛量没有依据，先按标准毛量算
-贝灵顿梗,dog,curly,1,,,Bedlington Terrier,毛量没有依据，先按标准毛量算
-伯恩山犬,dog,long,1,,,Bernese Mountain Dog,毛量没有依据，先按标准毛量算
-寻血猎犬,dog,short,1,,,Bloodhound,毛量没有依据，先按标准毛量算
-边境梗,dog,double,1,,,Border Terrier,毛量没有依据，先按标准毛量算
-俄罗斯猎狼犬,dog,long,1,,,Borzoi,毛量没有依据，先按标准毛量算
-拳师犬,dog,short,1,,,Boxer,毛量没有依据，先按标准毛量算
-布列塔尼猎犬,dog,long,1,,,Brittany Spaniel,毛量没有依据，先按标准毛量算
-斗牛獒,dog,short,1,,,Bullmastiff,毛量没有依据，先按标准毛量算
-凯恩梗,dog,double,1,,,Cairn Terrier,毛量没有依据，先按标准毛量算
-切萨皮克湾寻回犬,dog,double,1,,,Chesapeake Bay Retriever,毛量没有依据，先按标准毛量算
-苏格兰牧羊犬,dog,long,1,,,Rough Collie,毛量没有依据，先按标准毛量算
-英国指示犬,dog,short,1,,,Pointer,毛量没有依据，先按标准毛量算
-英国雪达犬,dog,long,1,,,English Setter,毛量没有依据，先按标准毛量算
-英国史宾格犬,dog,long,1,,,English Springer Spaniel,毛量没有依据，先按标准毛量算
-平毛寻回犬,dog,long,1,,,Flat-coated Retriever,毛量没有依据，先按标准毛量算
-德国短毛指示犬,dog,short,1,,,German Shorthaired Pointer,毛量没有依据，先按标准毛量算
-巨型雪纳瑞,dog,curly,1,,,Giant Schnauzer,毛量没有依据，先按标准毛量算
-标准雪纳瑞,dog,curly,1,,,Standard Schnauzer,毛量没有依据，先按标准毛量算
-大丹犬,dog,short,1,,,Great Dane,毛量没有依据，先按标准毛量算
-大白熊犬,dog,long,1,,,Great Pyrenees,毛量没有依据，先按标准毛量算
-哈瓦那犬,dog,long,1,,,Havanese dog,毛量没有依据，先按标准毛量算
-爱尔兰雪达犬,dog,long,1,,,Irish Setter,毛量没有依据，先按标准毛量算
-爱尔兰猎狼犬,dog,double,1,,,Irish Wolfhound,毛量没有依据，先按标准毛量算
-意大利灵缇,dog,short,1,,,Italian Greyhound,毛量没有依据，先按标准毛量算
-灵缇,dog,short,1,,,Greyhound,毛量没有依据，先按标准毛量算
-日本狆,dog,long,1,,,Japanese Chin,毛量没有依据，先按标准毛量算
-荷兰毛狮犬,dog,double,1,,,Keeshond,毛量没有依据，先按标准毛量算
-凯利蓝梗,dog,curly,1,,,Kerry Blue Terrier,毛量没有依据，先按标准毛量算
-兰伯格犬,dog,long,1,,,Leonberger,毛量没有依据，先按标准毛量算
-拉萨犬,dog,long,1,,,Lhasa Apso,毛量没有依据，先按标准毛量算
-马里努阿犬,dog,double,1,,,Belgian Malinois,毛量没有依据，先按标准毛量算
-比利时牧羊犬,dog,long,1,,,Belgian Sheepdog Groenendael,毛量没有依据，先按标准毛量算
-墨西哥无毛犬,dog,short,0,,,Mexican Hairless dog,几乎无毛
-纽芬兰犬,dog,long,1,,,Newfoundland dog,毛量没有依据，先按标准毛量算
-诺福克梗,dog,double,1,,,Norfolk Terrier,毛量没有依据，先按标准毛量算
-挪威猎麋犬,dog,double,1,,,Norwegian Elkhound,毛量没有依据，先按标准毛量算
-古代牧羊犬,dog,long,1,,,Old English Sheepdog,毛量没有依据，先按标准毛量算
-罗得西亚脊背犬,dog,short,1,,,Rhodesian Ridgeback,毛量没有依据，先按标准毛量算
-罗威纳,dog,double,1,,,Rottweiler,毛量没有依据，先按标准毛量算
-圣伯纳犬,dog,double,1,,,Saint Bernard,毛量没有依据，先按标准毛量算
-萨路基猎犬,dog,short,1,,,Saluki,毛量没有依据，先按标准毛量算
-史奇派克犬,dog,double,1,,,Schipperke,毛量没有依据，先按标准毛量算
-苏格兰梗,dog,double,1,,,Scottish Terrier,毛量没有依据，先按标准毛量算
-丝毛梗,dog,long,1,,,Silky Terrier,毛量没有依据，先按标准毛量算
-软毛麦色梗,dog,curly,1,,,Soft Coated Wheaten Terrier,毛量没有依据，先按标准毛量算
-藏獒,dog,double,1,,,Tibetan Mastiff,毛量没有依据，先按标准毛量算
-西藏梗,dog,long,1,,,Tibetan Terrier,毛量没有依据，先按标准毛量算
-维兹拉犬,dog,short,1,,,Vizsla,毛量没有依据，先按标准毛量算
-威玛猎犬,dog,short,1,,,Weimaraner,毛量没有依据，先按标准毛量算
-刚毛猎狐梗,dog,curly,1,,,Wire Fox Terrier,毛量没有依据，先按标准毛量算
-沙皮犬,dog,short,1,,,Shar Pei,毛量没有依据，先按标准毛量算
-中国冠毛犬,dog,long,1,,,Chinese Crested dog,毛量没有依据，先按标准毛量算
-澳洲牧牛犬,dog,double,1,,,Australian Cattle Dog,毛量没有依据，先按标准毛量算
-田园犬／混种（短毛）,dog,short,1,,,mixed-breed dog with a short coat,毛量没有依据，先按标准毛量算
+name,species,coat,volume,chest_low,chest_high,ratio,prompt,note
+拉布拉多,dog,short,1.5,71,91,,Labrador Retriever,短而密，有底毛
+法国斗牛犬,dog,short,1,50,66,0.95,French Bulldog,
+巴哥犬,dog,short,1.2,45,60,0.92,Pug,
+比格犬,dog,short,1.2,45,60,,Beagle,
+吉娃娃（短毛）,dog,short,0.8,23,40,,short-haired Chihuahua,
+吉娃娃（长毛）,dog,long,0.4,23,40,,long-haired Chihuahua,体型小，毛较薄
+腊肠犬（短毛）,dog,short,1,30,60,0.84,short-haired Dachshund,有毛长实测
+腊肠犬（长毛）,dog,long,0.6,30,60,0.84,long-haired Dachshund,毛长实测约 4.5–5.2 cm，比金毛贴身
+迷你杜宾,dog,short,0.7,30,45,,Miniature Pinscher,
+杜宾,dog,short,0.7,,,0.7,Doberman Pinscher,
+波士顿梗,dog,short,0.8,40,53,0.88,Boston Terrier,
+杰克罗素梗（短毛）,dog,short,1,40,55,,Jack Russell Terrier,
+惠比特犬,dog,short,0.6,45,60,0.68,Whippet,
+斑点狗,dog,short,0.9,66,81,,Dalmatian,
+柴犬,dog,double,0.8,43,56,,Shiba Inu,
+柯基,dog,double,0.8,45,71,0.82,Welsh Corgi,两处来源差别较大
+哈士奇,dog,double,1.1,61,81,,Siberian Husky,
+阿拉斯加,dog,double,1.5,,,,Alaskan Malamute,
+萨摩耶,dog,double,1.7,,,,Samoyed,毛直立，很蓬
+博美,dog,double,1.3,25,40,0.88,Pomeranian,毛直立，很蓬
+德国牧羊犬,dog,double,1,,,,German Shepherd,有近似犬的毛长实测
+边境牧羊犬,dog,double,1.2,55,65,,Border Collie,
+澳大利亚牧羊犬,dog,double,1.2,55,70,,Australian Shepherd,
+秋田犬,dog,double,1.2,,,,Akita,
+松狮,dog,double,1.8,,,,Chow Chow,毛直立，很蓬
+田园犬／混种（中等毛）,dog,double,0.6,,,,mixed-breed dog with a medium coat,不确定时先选这个
+金毛,dog,long,0.7,71,91,,Golden Retriever,毛多数贴伏，不如喜乐蒂蓬
+喜乐蒂,dog,long,1,50,60,,Shetland Sheepdog,
+骑士查理王猎犬,dog,long,0.5,40,50,,Cavalier King Charles Spaniel,
+可卡犬,dog,long,0.6,50,60,,Cocker Spaniel,
+蝴蝶犬,dog,long,0.5,30,40,,Papillon,
+京巴,dog,long,0.8,40,50,0.88,Pekingese,
+西施犬,dog,long,0.5,36,50,0.88,Shih Tzu,多数会修剪
+约克夏,dog,long,0.3,25,40,0.88,Yorkshire Terrier,丝状毛，贴身
+马尔济斯,dog,long,0.4,30,40,,Maltese dog,丝状毛，贴身
+泰迪／玩具贵宾,dog,curly,0.8,30,40,,Toy Poodle,按日常修剪长度
+标准贵宾,dog,curly,1,,,,Standard Poodle,
+比熊,dog,curly,1.2,40,50,,Bichon Frise,
+迷你雪纳瑞,dog,curly,0.5,38,55,,Miniature Schnauzer,硬毛，暂归卷毛
+西高地,dog,curly,0.7,40,55,,West Highland White Terrier,硬毛，暂归卷毛
+家猫／狸花（短毛）,cat,short,1,,,,domestic short-haired cat,
+英国短毛猫,cat,short,1.4,,,,British Shorthair cat,毛密而立
+美国短毛猫,cat,short,1.1,,,,American Shorthair cat,
+暹罗猫,cat,short,0.5,,,,Siamese cat,毛短而贴身
+孟加拉猫,cat,short,0.7,,,,Bengal cat,
+异国短毛猫,cat,short,1.5,,,,Exotic Shorthair cat,
+斯芬克斯猫,cat,short,0,,,,hairless Sphynx cat,几乎无毛
+布偶猫,cat,long,1,,,,Ragdoll cat,
+缅因猫,cat,long,1.2,,,,Maine Coon cat,
+波斯猫,cat,long,1.6,,,,Persian cat,
+西伯利亚猫,cat,long,1.3,,,,Siberian cat,
+土耳其安哥拉猫,cat,long,0.6,,,,Turkish Angora cat,有毛长实测，约 2.7 cm
+阿比西尼亚猫,cat,short,1,,,,Abyssinian cat,毛量没有依据，先按标准毛量算
+伯曼猫,cat,long,1,,,,Birman cat,毛量没有依据，先按标准毛量算
+孟买猫,cat,short,1,,,,Bombay cat,毛量没有依据，先按标准毛量算
+埃及猫,cat,short,1,,,,Egyptian Mau cat,毛量没有依据，先按标准毛量算
+俄罗斯蓝猫,cat,short,1,,,,Russian Blue cat,毛量没有依据，先按标准毛量算
+苏格兰折耳猫,cat,short,1,,,,Scottish Fold cat,毛量没有依据，先按标准毛量算
+德文卷毛猫,cat,short,1,,,,Devon Rex cat,毛量没有依据，先按标准毛量算
+挪威森林猫,cat,long,1,,,,Norwegian Forest cat,毛量没有依据，先按标准毛量算
+曼基康猫（短腿）,cat,short,1,,,,short-legged Munchkin cat,毛量没有依据，先按标准毛量算
+家猫（长毛）,cat,long,1,,,,domestic long-haired cat,毛量没有依据，先按标准毛量算
+阿富汗猎犬,dog,long,1,,,,Afghan Hound,毛量没有依据，先按标准毛量算
+万能梗,dog,curly,1,,,,Airedale Terrier,毛量没有依据，先按标准毛量算
+美国斗牛犬,dog,short,1,,,,American Bulldog,毛量没有依据，先按标准毛量算
+比特犬,dog,short,1,,,,American Pit Bull Terrier,毛量没有依据，先按标准毛量算
+斯塔福郡斗牛梗,dog,short,1,,,,Staffordshire Bull Terrier,毛量没有依据，先按标准毛量算
+英国斗牛犬,dog,short,1,,,,English Bulldog,毛量没有依据，先按标准毛量算
+牛头梗,dog,short,1,,,,Bull Terrier,毛量没有依据，先按标准毛量算
+澳洲梗,dog,double,1,,,,Australian Terrier,毛量没有依据，先按标准毛量算
+巴仙吉犬,dog,short,1,,,,Basenji,毛量没有依据，先按标准毛量算
+巴吉度猎犬,dog,short,1,,,,Basset Hound,毛量没有依据，先按标准毛量算
+贝灵顿梗,dog,curly,1,,,,Bedlington Terrier,毛量没有依据，先按标准毛量算
+伯恩山犬,dog,long,1,,,,Bernese Mountain Dog,毛量没有依据，先按标准毛量算
+寻血猎犬,dog,short,1,,,,Bloodhound,毛量没有依据，先按标准毛量算
+边境梗,dog,double,1,,,,Border Terrier,毛量没有依据，先按标准毛量算
+俄罗斯猎狼犬,dog,long,1,,,,Borzoi,毛量没有依据，先按标准毛量算
+拳师犬,dog,short,1,,,,Boxer,毛量没有依据，先按标准毛量算
+布列塔尼猎犬,dog,long,1,,,,Brittany Spaniel,毛量没有依据，先按标准毛量算
+斗牛獒,dog,short,1,,,,Bullmastiff,毛量没有依据，先按标准毛量算
+凯恩梗,dog,double,1,,,,Cairn Terrier,毛量没有依据，先按标准毛量算
+切萨皮克湾寻回犬,dog,double,1,,,,Chesapeake Bay Retriever,毛量没有依据，先按标准毛量算
+苏格兰牧羊犬,dog,long,1,,,,Rough Collie,毛量没有依据，先按标准毛量算
+英国指示犬,dog,short,1,,,,Pointer,毛量没有依据，先按标准毛量算
+英国雪达犬,dog,long,1,,,,English Setter,毛量没有依据，先按标准毛量算
+英国史宾格犬,dog,long,1,,,,English Springer Spaniel,毛量没有依据，先按标准毛量算
+平毛寻回犬,dog,long,1,,,,Flat-coated Retriever,毛量没有依据，先按标准毛量算
+德国短毛指示犬,dog,short,1,,,,German Shorthaired Pointer,毛量没有依据，先按标准毛量算
+巨型雪纳瑞,dog,curly,1,,,,Giant Schnauzer,毛量没有依据，先按标准毛量算
+标准雪纳瑞,dog,curly,1,,,,Standard Schnauzer,毛量没有依据，先按标准毛量算
+大丹犬,dog,short,1,,,,Great Dane,毛量没有依据，先按标准毛量算
+大白熊犬,dog,long,1,,,,Great Pyrenees,毛量没有依据，先按标准毛量算
+哈瓦那犬,dog,long,1,,,,Havanese dog,毛量没有依据，先按标准毛量算
+爱尔兰雪达犬,dog,long,1,,,,Irish Setter,毛量没有依据，先按标准毛量算
+爱尔兰猎狼犬,dog,double,1,,,,Irish Wolfhound,毛量没有依据，先按标准毛量算
+意大利灵缇,dog,short,1,,,,Italian Greyhound,毛量没有依据，先按标准毛量算
+灵缇,dog,short,1,,,,Greyhound,毛量没有依据，先按标准毛量算
+日本狆,dog,long,1,,,,Japanese Chin,毛量没有依据，先按标准毛量算
+荷兰毛狮犬,dog,double,1,,,,Keeshond,毛量没有依据，先按标准毛量算
+凯利蓝梗,dog,curly,1,,,,Kerry Blue Terrier,毛量没有依据，先按标准毛量算
+兰伯格犬,dog,long,1,,,,Leonberger,毛量没有依据，先按标准毛量算
+拉萨犬,dog,long,1,,,,Lhasa Apso,毛量没有依据，先按标准毛量算
+马里努阿犬,dog,double,1,,,,Belgian Malinois,毛量没有依据，先按标准毛量算
+比利时牧羊犬,dog,long,1,,,,Belgian Sheepdog Groenendael,毛量没有依据，先按标准毛量算
+墨西哥无毛犬,dog,short,0,,,,Mexican Hairless dog,几乎无毛
+纽芬兰犬,dog,long,1,,,,Newfoundland dog,毛量没有依据，先按标准毛量算
+诺福克梗,dog,double,1,,,,Norfolk Terrier,毛量没有依据，先按标准毛量算
+挪威猎麋犬,dog,double,1,,,,Norwegian Elkhound,毛量没有依据，先按标准毛量算
+古代牧羊犬,dog,long,1,,,,Old English Sheepdog,毛量没有依据，先按标准毛量算
+罗得西亚脊背犬,dog,short,1,,,,Rhodesian Ridgeback,毛量没有依据，先按标准毛量算
+罗威纳,dog,double,1,,,,Rottweiler,毛量没有依据，先按标准毛量算
+圣伯纳犬,dog,double,1,,,,Saint Bernard,毛量没有依据，先按标准毛量算
+萨路基猎犬,dog,short,1,,,,Saluki,毛量没有依据，先按标准毛量算
+史奇派克犬,dog,double,1,,,,Schipperke,毛量没有依据，先按标准毛量算
+苏格兰梗,dog,double,1,,,,Scottish Terrier,毛量没有依据，先按标准毛量算
+丝毛梗,dog,long,1,,,,Silky Terrier,毛量没有依据，先按标准毛量算
+软毛麦色梗,dog,curly,1,,,,Soft Coated Wheaten Terrier,毛量没有依据，先按标准毛量算
+藏獒,dog,double,1,,,,Tibetan Mastiff,毛量没有依据，先按标准毛量算
+西藏梗,dog,long,1,,,,Tibetan Terrier,毛量没有依据，先按标准毛量算
+维兹拉犬,dog,short,1,,,,Vizsla,毛量没有依据，先按标准毛量算
+威玛猎犬,dog,short,1,,,,Weimaraner,毛量没有依据，先按标准毛量算
+刚毛猎狐梗,dog,curly,1,,,,Wire Fox Terrier,毛量没有依据，先按标准毛量算
+沙皮犬,dog,short,1,,,,Shar Pei,毛量没有依据，先按标准毛量算
+中国冠毛犬,dog,long,1,,,,Chinese Crested dog,毛量没有依据，先按标准毛量算
+澳洲牧牛犬,dog,double,1,,,,Australian Cattle Dog,毛量没有依据，先按标准毛量算
+田园犬／混种（短毛）,dog,short,1,,,,mixed-breed dog with a short coat,毛量没有依据，先按标准毛量算
