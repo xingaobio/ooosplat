@@ -1,12 +1,12 @@
 # Current state
 
-Snapshot of 2026-12-27 at commit `a227303`. Update this file whenever work lands. Labels and background: [docs/agent_handover/00_START_HERE.md](docs/agent_handover/00_START_HERE.md).
+Snapshot of 2026-12-27. Checks ran at commit `a227303`; `main` had the same content after PR 3 was merged. Update this file whenever work lands. Labels and background: [docs/agent_handover/00_START_HERE.md](docs/agent_handover/00_START_HERE.md).
 
 ## In short
 
 - Pet fit works as software on synthetic and public material. **It has not been validated on a real animal.**
-- `main` is unchanged upstream v0.9.2. All pet fit code waits in three stacked, open pull requests.
-- Progress now depends mostly on the owner's review, taped animals and size chart.
+- `main` holds upstream v0.9.2 plus all pet fit code. PR 1 to 4 were merged on 2026-12-27.
+- Progress now depends mostly on the owner's taped animals and size chart.
 
 ## Implementation
 
@@ -25,13 +25,15 @@ Details and known issues: [03_DEVELOPMENT_STATUS.md](docs/agent_handover/03_DEVE
 
 ## Active work
 
+None in progress. Merged on 2026-12-27, in this order:
+
 | PR | Head | Content |
 | --- | --- | --- |
 | [1](https://github.com/xingaobio/ooosplat/pull/1) | `d994c83` | Try-on page and reconstruction service |
 | [2](https://github.com/xingaobio/ooosplat/pull/2) | `d78a799` | Dog and cat data platform |
 | [3](https://github.com/xingaobio/ooosplat/pull/3) | `a227303` | Four fixes from the code review |
 
-The pull request that adds these handover files is stacked on PR 3 and changes documentation only. Merge in number order. No review comments and no CI runs were present on PR 1 to 3.
+[PR 4](https://github.com/xingaobio/ooosplat/pull/4) added these handover files and changed documentation only. No CI ran on any of them, nor on `main` after PR 3 was merged.
 
 ## Recent changes
 
@@ -75,7 +77,6 @@ Linux x86_64, no GPU, Node 22.24.0, Python 3.13.18, Rust 1.100.0.
 
 ## Immediate blockers
 
-1. PR 1, 2 and 3 need the owner's review and merge.
-2. Real photos, weights and tape sizes of at least 3 dogs, from the owner.
-3. The owner's own harness and clothes size chart.
-4. The owner's go-ahead to install the platform on the Mac, postponed until item 2 is ready.
+1. Real photos, weights and tape sizes of at least 3 dogs, from the owner.
+2. The owner's own harness and clothes size chart.
+3. The owner's go-ahead to install the platform on the Mac, postponed until item 1 is ready.

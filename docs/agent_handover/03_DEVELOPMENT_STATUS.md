@@ -1,18 +1,19 @@
 # Development status
 
-As of 2026-12-27, commit `a227303`. Labels are defined in [00_START_HERE.md](00_START_HERE.md).
+As of 2026-12-27, after PR 1 to 4 were merged. Code audited at `a227303`. Labels are defined in [00_START_HERE.md](00_START_HERE.md).
 
 ## Pull requests
 
-None is merged. Merge in this order; each builds on the one before.
+All were merged into `main` on 2026-12-27, in number order, with merge commits. The branches still exist.
 
-| PR | Branch → base | Content |
+| PR | Branch | Content |
 | --- | --- | --- |
-| [1](https://github.com/xingaobio/ooosplat/pull/1) | `claude/project-thread-517td4` → `main` | Try-on page, reconstruction service |
-| [2](https://github.com/xingaobio/ooosplat/pull/2) | `claude/project-thread-yzo6zj` → PR 1 branch | Dog and cat data platform |
-| [3](https://github.com/xingaobio/ooosplat/pull/3) | `claude/project-thread-pi2pen` → PR 2 branch | Fixes for four review findings |
+| [1](https://github.com/xingaobio/ooosplat/pull/1) | `claude/project-thread-517td4` | Try-on page, reconstruction service |
+| [2](https://github.com/xingaobio/ooosplat/pull/2) | `claude/project-thread-yzo6zj` | Dog and cat data platform |
+| [3](https://github.com/xingaobio/ooosplat/pull/3) | `claude/project-thread-pi2pen` | Fixes for four review findings |
+| [4](https://github.com/xingaobio/ooosplat/pull/4) | `claude/project-thread-jejrpo` | These handover documents |
 
-GitHub reported no check runs on any of the three heads, and no review comments. PR 2 and 3 do not target `main`, which the workflows require. PR 1 does and touches matching paths; why no check ran is UNKNOWN (Actions may be disabled on the fork).
+GitHub reported no check runs on PR 1 to 3, nor on `main` after they were merged, although the changed paths match several workflows. Why is UNKNOWN; Actions may be disabled on the fork.
 
 ## Pet fit
 
@@ -79,6 +80,5 @@ Technical debt upstream: very large files (`runner.rs`, `artifacts.rs`, `command
 | --- | --- |
 | Accuracy validation and correction | Owner: photos, weight and tape sizes of at least 3 real dogs |
 | Real size advice | Owner: own harness and clothes size chart |
-| Landing the code on `main` | Owner: review and merge of PR 1, 2, 3 |
 | Mac validation | Owner's decision to install; postponed until photos and tape sizes are ready |
 | GPU validation | Owner's decision; renting a GPU is postponed |

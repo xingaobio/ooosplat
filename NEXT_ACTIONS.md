@@ -2,11 +2,11 @@
 
 In priority order, as of 2026-12-27. Status labels: [docs/agent_handover/00_START_HERE.md](docs/agent_handover/00_START_HERE.md). Issue numbers refer to [03_DEVELOPMENT_STATUS.md](docs/agent_handover/03_DEVELOPMENT_STATUS.md).
 
-Until PR 1 to 3 are merged, branch from the head of the last open pull request in the stack.
+Branch from the latest `main`.
 
 | # | Action | Who | Status |
 | --- | --- | --- | --- |
-| 1 | Merge PR 1, 2, 3 | Owner | Waiting |
+| 1 | Merge PR 1 to 4 | Owner | IMPLEMENTED, 2026-12-27 |
 | 2 | Provide 3 taped dogs and a size chart | Owner | Waiting |
 | 3 | Run pet fit tests in CI | Agent | PLANNED, ready |
 | 4 | Two-size advice for taped sizes near a boundary | Agent | PLANNED, ready |
@@ -19,9 +19,7 @@ Until PR 1 to 3 are merged, branch from the head of the last open pull request i
 
 ## 1. Merge the stacked pull requests
 
-- **Depends on**: the owner's review. An agent must not merge.
-- **Order**: 1, 2, 3, then the handover documents. Retarget each next pull request to `main` after the one below it merges, and check that its diff still shows only its own work.
-- **Done when**: `main` contains `pet-fit/studio/`, and the vitest and pytest commands in [CLAUDE.md](CLAUDE.md) pass there.
+IMPLEMENTED. PR 1 to 4 were merged into `main` on 2026-12-27. The number is kept so that references stay valid.
 
 ## 2. Collect the first real data
 
@@ -32,7 +30,7 @@ Until PR 1 to 3 are merged, branch from the head of the last open pull request i
 
 - **Files**: a new workflow in `.github/workflows/`; read `docs.yml` there for the style.
 - **Work**: on changes to `pet-fit/**`, `package*.json`, `src/components/GaussianViewer/**` and the workflow itself, run `npx vitest run pet-fit`, `npm run build:pet-fit`, `npm run build:pet-studio`, and `pytest` in `pet-fit/server`.
-- **Depends on**: Actions being enabled on the fork, which is UNKNOWN. Stacked pull requests do not target `main`, so do not limit the trigger to `main`.
+- **Depends on**: Actions being enabled on the fork, which is UNKNOWN. No workflow ran on PR 1 to 3 or on their merges, although the paths matched, so check this first.
 - **Done when**: a pull request that touches only `pet-fit/` shows the check, and a deliberately broken test turns it red on a trial commit.
 
 ## 4. Two-size advice near a boundary

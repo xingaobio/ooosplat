@@ -5,7 +5,7 @@ Two products share this repository:
 - **Pet fit** (`pet-fit/`), the owner's goal: photos or video of a dog or cat → body sizes and a 3D model → harness and clothes size advice, corrected for fur. TypeScript, React, Python/FastAPI.
 - **OOOSplat 0.9.2** (everything else), the upstream desktop app: media → FFmpeg → COLMAP → Brush → 3D Gaussian splat. Tauri 2, Rust, React. This is a fork; change it as little as possible.
 
-Unless told otherwise, work is about pet fit. If `pet-fit/` is missing, you are on `main` before PR 1, 2 and 3 were merged.
+Unless told otherwise, work is about pet fit. Branch from the latest `main`.
 
 **New here? Read [docs/agent_handover/00_START_HERE.md](docs/agent_handover/00_START_HERE.md), then [CURRENT_STATE.md](CURRENT_STATE.md) and [NEXT_ACTIONS.md](NEXT_ACTIONS.md).**
 
@@ -59,9 +59,8 @@ Models, engines, settings and traps: [05_ENVIRONMENT.md](docs/agent_handover/05_
 
 ## Priorities and risks
 
-1. Get PR 1, 2 and 3 reviewed and merged, in that order.
-2. Validate on 3 real taped dogs and load the owner's own size chart. Both wait on the owner.
-3. Meanwhile: put pet fit tests in CI, and fix the size boundary and per-species threshold issues.
+1. Validate on 3 real taped dogs and load the owner's own size chart. Both wait on the owner.
+2. Meanwhile: put pet fit tests in CI, and fix the size boundary and per-species threshold issues.
 
 Main risks: no real-animal validation, never run on a Mac or GPU, no CI for pet fit, and the desktop app reports to the upstream author's server by default.
 

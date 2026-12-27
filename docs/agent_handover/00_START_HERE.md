@@ -1,6 +1,6 @@
 # Start here
 
-Handover for a new agent or developer. Audit date: 2026-12-27. Code audited: commit `a227303`, the head of PR 3.
+Handover for a new agent or developer. Audit date: 2026-12-27. Code audited: commit `a227303`, the head of PR 3, now merged into `main`.
 
 ## Read in this order
 
@@ -40,7 +40,7 @@ Unless a task names the desktop app, assume it is about pet fit.
 
 ## Where things stand
 
-- `main` is plain upstream v0.9.2. **All pet fit code is in three open, stacked pull requests**: PR 1, PR 2 and PR 3. If `pet-fit/` is missing from your checkout, you are on `main`.
+- `main` holds upstream v0.9.2 plus all pet fit code. PR 1 to 4 were merged on 2026-12-27. If `pet-fit/` is missing from your checkout, it is out of date.
 - The pet fit software works end to end on synthetic and public material. Nothing has been measured against a real animal with a tape, run on a Mac, or trained on a GPU.
 - The bottleneck is data from the owner: real taped animals and the owner's own size chart. More features will not remove it.
 
@@ -48,7 +48,7 @@ Unless a task names the desktop app, assume it is about pet fit.
 
 ```bash
 git fetch origin
-git branch --show-current            # must contain pet-fit/, see CURRENT_STATE.md for branches
+git switch -c my-topic origin/main
 npm ci
 npx vitest run pet-fit               # 81 tests at audit time
 python3 -m venv .cache/dev-venv
@@ -56,7 +56,7 @@ python3 -m venv .cache/dev-venv
 (cd pet-fit/server && ../../.cache/dev-venv/bin/python -m pytest -q)   # 64 tests at audit time
 ```
 
-Then check whether the three pull requests have merged, because that changes your base branch. Then take the first open item in [NEXT_ACTIONS.md](../../NEXT_ACTIONS.md) that is not waiting on the owner.
+Then check for open pull requests, and take the first open item in [NEXT_ACTIONS.md](../../NEXT_ACTIONS.md) that is not waiting on the owner.
 
 ## Instructions for the next agent
 

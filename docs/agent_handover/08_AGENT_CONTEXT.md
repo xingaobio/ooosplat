@@ -38,7 +38,7 @@ A pet owner takes photos and a video. The app builds a 3D model of the pet that 
 
 ## Mistakes to avoid
 
-- Working from `main` and concluding that pet fit does not exist.
+- Working from a checkout older than 2026-12-27 and concluding that pet fit does not exist.
 - Letting generated views or splat appearance feed measurements.
 - Storing centimetres in `runs.result`.
 - Using the measured part's own tape value for its scale, then calling the result accurate. `outer_sizes()` removes it; keep that.

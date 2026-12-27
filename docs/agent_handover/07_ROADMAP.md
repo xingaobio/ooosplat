@@ -10,7 +10,7 @@ Validate before adding features. Benchmark before changing a constant. Keep merg
 
 | Phase | Goal | Depends on | Status |
 | --- | --- | --- | --- |
-| 0. Land the code | PR 1, 2, 3 in `main`, pet fit tests in CI | Owner review | PARTIAL: code ready, not merged, no CI |
+| 0. Land the code | PR 1, 2, 3 in `main`, pet fit tests in CI | Actions enabled on the fork | PARTIAL: merged, no CI |
 | 1. First real check | 3 real dogs through the platform, errors recorded | Owner's photos and tape sizes; platform installed on the Mac | PLANNED |
 | 2. Real sizing | Owner's charts loaded, boundary advice fixed, one sizing rule | Owner's size chart | PLANNED |
 | 3. Correction | 10 or more animals, correction adopted if better on held-out animals | Phase 1 | PLANNED; the code exists |
@@ -20,13 +20,13 @@ Validate before adding features. Benchmark before changing a constant. Keep merg
 
 If phase 4 fails, a smaller product is still possible: the user tapes three places and gets 3D display and size advice.
 
-Phase 0 items inside the code (CI, the species threshold, the sizing boundary) need nothing from the owner except review, so they can be done now.
+Phase 0 items inside the code (CI, the species threshold, the sizing boundary) need nothing from the owner except review of each change, so they can be done now.
 
 ## Later engineering
 
 - Accounts, per-user limits, HTTPS and GPU workers, before any customer uses the reconstruction service.
 - New name, icon and telemetry endpoint, before releasing any modified desktop app.
-- Merge or rebase onto newer upstream, after the pull requests land.
+- Merge or rebase onto newer upstream.
 - Model training only after hundreds of taped animals. The dataset export already exists for it.
 
 ## Open questions for the owner
